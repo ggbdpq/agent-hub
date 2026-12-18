@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AgentStreamEvent } from "./contracts.ts";
 import { createSseParser, decodeUtf8Stream } from "./sse-decoder.ts";
 
 test("跨 chunk 的多字节字符：中文被字节边界劈开也能完整解码", () => {
@@ -48,4 +49,66 @@ test("flush 冲出未以换行结尾的残帧", () => {
   assert.deepEqual(parser.push('event: done\ndata: {"replyId":"r2"}'), []);
   assert.deepEqual(parser.flush(), [{ event: "done", data: '{"replyId":"r2"}' }]);
   assert.deepEqual(parser.flush(), []); // 派发后缓冲清空
+});
+
+// 确定性 PRNG（零外部依赖的属性测试）
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("属性测试：任意字节边界切分 + CRLF/LF + 心跳注释，解码+解析+JSON.parse+Zod 严格无损", () => {
+  const rand = mulberry32(20260914);
+  const enc = new TextEncoder();
+  const sampleTexts = ["花语🌹✨", "香槟玫瑰 9 支", "a\tb", "🎁送妈妈生日礼物", "ASCII-only"];
+
+  for (let trial = 0; trial < 80; trial++) {
+    const count = 1 + Math.floor(rand() * 8);
+    const events: AgentStreamEvent[] = [];
+    let wire = "";
+    for (let i = 0; i < count; i++) {
+      const eol = rand() < 0.5 ? "\r\n" : "\n";
+      if (rand() < 0.3) wire += `: heartbeat-${trial}-${i}${eol}${eol}`;
+      const text = sampleTexts[Math.floor(rand() * sampleTexts.length)];
+      const ev: AgentStreamEvent =
+        i === count - 1
+          ? { type: "done", replyId: `r-${trial}` }
+          : rand() < 0.5
+            ? { type: "thought", seq: i + 1, text, final: rand() < 0.5 }
+            : { type: "token", text };
+      events.push(ev);
+      const pad = rand() < 0.8 ? " " : "";
+      wire += `event: ${ev.type}${eol}data:${pad}${JSON.stringify(ev)}${eol}${eol}`;
+    }
+
+    const bytes = enc.encode(wire);
+    const decoder = decodeUtf8Stream();
+    const parser = createSseParser();
+    const out: AgentStreamEvent[] = [];
+
+    let offset = 0;
+    while (offset < bytes.length) {
+      // 故意高概率 1-3 字节切分，命中多字节 UTF-8 与 \r\n 边界
+      const step = rand() < 0.5 ? 1 + Math.floor(rand() * 3) : 1 + Math.floor(rand() * 25);
+      const chunk = bytes.subarray(offset, Math.min(bytes.length, offset + step));
+      offset += chunk.length;
+      for (const frame of parser.push(decoder.push(chunk))) {
+        out.push(AgentStreamEvent.parse(JSON.parse(frame.data)));
+      }
+    }
+    for (const frame of parser.push(decoder.flush())) {
+      out.push(AgentStreamEvent.parse(JSON.parse(frame.data)));
+    }
+    for (const frame of parser.flush()) {
+      out.push(AgentStreamEvent.parse(JSON.parse(frame.data)));
+    }
+
+    assert.deepEqual(out, events);
+  }
 });

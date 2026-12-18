@@ -34,23 +34,31 @@ export interface BonesFixture {
   breakpoints: Record<string, BonesBreakpoint>;
 }
 
+const sortedCache = new WeakMap<BonesFixture, BonesBreakpoint[]>();
+
 /**
  * 选最接近容器宽度的捕获断点（并列时取更小的——宁要略窄不要溢出）。
  * 纯函数：给定任意 fixture 与宽度，结果可断言（单测覆盖）。
  */
 export function pickBreakpoint(fixture: BonesFixture, containerWidth: number): BonesBreakpoint {
-  const entries = Object.values(fixture.breakpoints);
-  if (entries.length === 0) throw new Error(`boneyard fixture 无断点：${fixture.name}`);
-  const sorted = [...entries].sort((a, b) => a.viewportWidth - b.viewportWidth);
-  let best = sorted[0];
-  for (const bp of sorted) {
-    if (
-      Math.abs(bp.viewportWidth - containerWidth) < Math.abs(best.viewportWidth - containerWidth)
-    ) {
-      best = bp;
-    }
+  // ponytail: WeakMap 缓存已排序断点数组，避免每次 render/resize 重复遍历对象键并排序
+  let sorted = sortedCache.get(fixture);
+  if (!sorted) {
+    sorted = Object.values(fixture.breakpoints).sort((a, b) => a.viewportWidth - b.viewportWidth);
+    if (sorted.length === 0) throw new Error(`boneyard fixture 无断点：${fixture.name}`);
+    sortedCache.set(fixture, sorted);
   }
-  return best;
+  let lo = 0;
+  let hi = sorted.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid].viewportWidth < containerWidth) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo === 0) return sorted[0];
+  const prev = sorted[lo - 1];
+  const curr = sorted[lo];
+  return containerWidth - prev.viewportWidth <= curr.viewportWidth - containerWidth ? prev : curr;
 }
 
 /** bone 渲染样式换算（百分比定位，overlay 任意高度等比适配） */

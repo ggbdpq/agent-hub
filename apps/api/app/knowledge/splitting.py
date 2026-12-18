@@ -16,7 +16,7 @@ from pathlib import Path
 from app.contracts.knowledge import Chunk
 from app.knowledge.chunk_id import format_chunk_id
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]  # apps/api/app/knowledge/splitting.py → 仓库根
+_REPO_ROOT = Path(__file__).resolve().parents[4]  # apps/api/app/knowledge/splitting.py → 仓库根
 
 
 @dataclass(frozen=True)
@@ -43,9 +43,9 @@ def load_corpus_docs(corpus_dir: Path) -> list[CorpusDoc]:
     docs: list[CorpusDoc] = []
     for file in sorted(corpus_dir.glob("*.md")):
         try:
-            source = str(file.relative_to(_REPO_ROOT))
+            source = file.relative_to(_REPO_ROOT).as_posix()
         except ValueError:
-            source = str(file)
+            source = file.as_posix()
         docs.append(CorpusDoc(doc_id=file.stem, source_path=source, text=file.read_text(encoding="utf-8")))
     return docs
 

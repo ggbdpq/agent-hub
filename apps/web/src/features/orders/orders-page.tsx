@@ -119,9 +119,9 @@ export function OrdersPage() {
                 </div>
               </div>
               <span className="text-sm font-semibold">¥{(order.amountFen / 100).toFixed(2)}</span>
-              {order.status === "created" && (
+              {(order.status === "created" || order.status === "paying") && (
                 <Button size="sm" onClick={() => void openPayDialog(order)}>
-                  去支付
+                  {order.status === "paying" ? "继续支付" : "去支付"}
                 </Button>
               )}
             </div>

@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import orders, tasks
 from app.agents.models import env_chat_model_factory
@@ -218,7 +218,7 @@ def create_app(
 
     class OrderRequest(BaseModel):
         flowerName: str
-        amountFen: int
+        amountFen: int = Field(gt=0, strict=True)
         channel: PaymentChannel
 
     @app.get("/api/health")
@@ -231,21 +231,21 @@ def create_app(
         return await tasks.create_task()
 
     @app.get("/api/tasks/{task_id}", response_model=TaskSnapshot)
-    def get_task(task_id: str) -> TaskSnapshot:
+    async def get_task(task_id: str) -> TaskSnapshot:
         task = tasks.get_task(task_id)
         if task is None:
             raise HTTPException(status_code=404, detail="task not found")
         return task
 
     @app.post("/api/tasks/{task_id}/cancel", response_model=TaskSnapshot)
-    def cancel_task(task_id: str) -> TaskSnapshot:
+    async def cancel_task(task_id: str) -> TaskSnapshot:
         task = tasks.cancel_task(task_id)
         if task is None:
             raise HTTPException(status_code=404, detail="task not found")
         return task
 
     @app.post("/api/tasks/{task_id}/confirm", response_model=TaskSnapshot)
-    def confirm_task(task_id: str) -> TaskSnapshot:
+    async def confirm_task(task_id: str) -> TaskSnapshot:
         """前端确认保存后归档。"""
         task = tasks.confirm_task(task_id)
         if task is None:
@@ -253,12 +253,12 @@ def create_app(
         return task
 
     @app.post("/api/orders", response_model=Order)
-    def create_order(body: OrderRequest) -> Order:
+    async def create_order(body: OrderRequest) -> Order:
         """下单：从推荐卡片 CTA 进入。金额以分为单位。"""
         return orders.create_order(body.flowerName, body.amountFen, body.channel)
 
     @app.post("/api/orders/{order_id}/cashier", response_model=Order)
-    def open_cashier(order_id: str) -> Order:
+    async def open_cashier(order_id: str) -> Order:
         """进入模拟收银台：created → paying。真实场景此处生成微信/支付宝收银参数。"""
         order = orders.mark_paying(order_id)
         if order is None:
@@ -266,7 +266,7 @@ def create_app(
         return order
 
     @app.post("/api/orders/{order_id}/notify")
-    def payment_notify(order_id: str, body: PaymentNotify) -> dict:
+    async def payment_notify(order_id: str, body: PaymentNotify) -> dict:
         """模拟微信/支付宝异步回调：验签 + 幂等 + 状态机。"""
         if body.orderId != order_id:
             raise HTTPException(status_code=400, detail="orderId mismatch")
@@ -277,7 +277,7 @@ def create_app(
         return {"duplicate": result["duplicate"], "orderId": order.orderId, "status": order.status.value}
 
     @app.post("/api/orders/{order_id}/close", response_model=Order)
-    def close_order(order_id: str) -> Order:
+    async def close_order(order_id: str) -> Order:
         """超时未支付关单（状态机闭环演示）。"""
         order = orders.close_order(order_id)
         if order is None:
@@ -285,7 +285,7 @@ def create_app(
         return order
 
     @app.get("/api/orders", response_model=list[Order])
-    def list_orders() -> list[Order]:
+    async def list_orders() -> list[Order]:
         return orders.list_orders()
 
     @app.get("/api/scenes", response_model=list[RecommendScene])

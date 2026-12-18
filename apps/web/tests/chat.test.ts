@@ -118,3 +118,17 @@ test("当前回答未收到 done 就 EOF：保留部分回复并明确显示截�
   assert.equal(state.messages.at(-1)?.error, "响应流提前结束，未收到完成事件");
   assert.deepEqual(state.messages.at(-1)?.segments, [{ kind: "token", text: "部分回复" }]);
 });
+
+test("仅末段收到结束帧时，前面的思考段也已结束", async (t) => {
+  const streams = controlledHttp(t);
+  const current = useChatStore.getState().sendMessage("推荐");
+  await setImmediate();
+  for (const seq of [1, 2]) {
+    emit(streams[0], { type: "thought", seq, text: "分析", final: false });
+  }
+  emit(streams[0], { type: "thought", seq: 2, text: "", final: true });
+  emit(streams[0], { type: "done", replyId: "current" });
+  await current;
+  const segments = useChatStore.getState().messages.at(-1)?.segments;
+  assert.deepEqual(segments?.map((s) => s.kind === "thought" && s.final), [true, true]);
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FlowerRecommendCard } from "@/features/a2ui/flower-card";
@@ -8,8 +8,7 @@ import { useChatStore } from "@/stores/chat";
 import { createOrder } from "@/services/orders";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Send, Square } from "lucide-react";
-import { cn } from "@/lib/utils";
-import type { Segment } from "@/stores/chat";
+import type { ChatMessage, Segment } from "@/stores/chat";
 
 /**
  * 花语顾问对话页
@@ -74,20 +73,77 @@ function SegmentView({
   }
 }
 
+const MessageRow = memo(function MessageRow({
+  message,
+  loading,
+  onOpenEvidence,
+  onOrder,
+}: {
+  message: ChatMessage;
+  loading: boolean;
+  onOpenEvidence: (id: string) => void;
+  onOrder: (item: { name: string; priceFen: number }) => void;
+}) {
+  if (message.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-primary px-4 py-2 text-sm text-primary-foreground">
+          {message.text}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex justify-start">
+      <div className="w-full max-w-[92%]">
+        {/* boneyard 边界：等待首个流式段时展示骨架，真实内容保持挂载（无 DOM 盒） */}
+        <Boneyard name="agent-reply" loading={loading}>
+          <div className="space-y-3">
+            {message.segments.map((segment, i) => (
+              <SegmentView
+                key={i}
+                segment={segment}
+                onOpenEvidence={onOpenEvidence}
+                onOrder={onOrder}
+              />
+            ))}
+          </div>
+        </Boneyard>
+        {message.error && (
+          <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {message.error}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+});
+
+/** 独立订阅 evidenceDrawer，避免流式 token 更新重渲染抽屉，也避免抽屉开关重渲染消息流 */
+function ConnectedEvidenceDrawer() {
+  const drawer = useChatStore((s) => s.evidenceDrawer);
+  const closeEvidence = useChatStore((s) => s.closeEvidence);
+  return (
+    <EvidenceDrawer
+      open={drawer.open}
+      active={drawer.active}
+      history={drawer.history}
+      onOpenChange={(open) => {
+        if (!open) closeEvidence();
+      }}
+    />
+  );
+}
+
 export function ChatPage() {
-  const {
-    messages,
-    phase,
-    evidenceDrawer,
-    sendMessage,
-    abort,
-    reset,
-    openEvidence,
-    closeEvidence,
-  } = useChatStore();
+  const messages = useChatStore((s) => s.messages);
+  const busy = useChatStore((s) => s.phase === "thinking" || s.phase === "answering");
+  const sendMessage = useChatStore((s) => s.sendMessage);
+  const abort = useChatStore((s) => s.abort);
+  const reset = useChatStore((s) => s.reset);
+  const openEvidence = useChatStore((s) => s.openEvidence);
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
-  const busy = phase === "thinking" || phase === "answering";
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -100,7 +156,7 @@ export function ChatPage() {
     void sendMessage(trimmed);
   };
 
-  const handleOrder = (item: { name: string; priceFen: number }) => {
+  const handleOrder = useCallback((item: { name: string; priceFen: number }) => {
     void createOrder({ flowerName: item.name, amountFen: item.priceFen, channel: "wechat" })
       .then((order) =>
         toast.success(`已创建订单 ${order.orderNo}`, {
@@ -108,7 +164,7 @@ export function ChatPage() {
         }),
       )
       .catch((error: Error) => toast.error(error.message));
-  };
+  }, []);
 
   return (
     <div className="mx-auto flex h-full w-full max-w-3xl flex-col">
@@ -130,41 +186,20 @@ export function ChatPage() {
           </div>
         )}
 
-        {messages.map((message) =>
-          message.role === "user" ? (
-            <div key={message.id} className="flex justify-end">
-              <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-primary px-4 py-2 text-sm text-primary-foreground">
-                {message.text}
-              </div>
-            </div>
-          ) : (
-            <div key={message.id} className="flex justify-start">
-              <div className="w-full max-w-[92%]">
-                {/* boneyard 边界：等待首个流式段时展示骨架，真实内容保持挂载（无 DOM 盒） */}
-                <Boneyard
-                  name="agent-reply"
-                  loading={message.segments.length === 0 && !message.error && phase !== "idle"}
-                >
-                  <div className="space-y-3">
-                    {message.segments.map((segment, i) => (
-                      <SegmentView
-                        key={i}
-                        segment={segment}
-                        onOpenEvidence={openEvidence}
-                        onOrder={handleOrder}
-                      />
-                    ))}
-                  </div>
-                </Boneyard>
-                {message.error && (
-                  <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                    {message.error}
-                  </p>
-                )}
-              </div>
-            </div>
-          ),
-        )}
+        {messages.map((message, idx) => (
+          <MessageRow
+            key={message.id}
+            message={message}
+            loading={
+              idx === messages.length - 1 &&
+              busy &&
+              message.segments.length === 0 &&
+              !message.error
+            }
+            onOpenEvidence={openEvidence}
+            onOrder={handleOrder}
+          />
+        ))}
         <div ref={bottomRef} />
       </div>
 
@@ -184,7 +219,7 @@ export function ChatPage() {
             </Button>
           ) : (
             <Button size="icon" onClick={() => submit(input)} disabled={!input.trim()} title="发送">
-              <Send className={cn("size-4")} />
+              <Send className="size-4" />
             </Button>
           )}
           {messages.length > 0 && (
@@ -195,12 +230,7 @@ export function ChatPage() {
         </div>
       </div>
 
-      <EvidenceDrawer
-        open={evidenceDrawer.open}
-        active={evidenceDrawer.active}
-        history={evidenceDrawer.history}
-        onOpenChange={(open) => (open ? undefined : closeEvidence())}
-      />
+      <ConnectedEvidenceDrawer />
     </div>
   );
 }

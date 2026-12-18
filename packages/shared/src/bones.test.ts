@@ -48,3 +48,36 @@ test("registry：注册后按 name 取用", () => {
   assert.equal(getBones("demo"), fixture);
   assert.equal(getBones("missing"), undefined);
 });
+
+test("属性测试：pickBreakpoint 最优距离 + 并列取更小 + 键顺序无关", () => {
+  let seed = 42;
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let trial = 0; trial < 200; trial++) {
+    const n = 1 + Math.floor(rand() * 8);
+    const widths = Array.from({ length: n }, () => 100 + Math.floor(rand() * 2000));
+    const bps = widths.map((w, i) => ({ viewportWidth: w, height: 100 + i * 10, bones: [] }));
+    const f1: BonesFixture = {
+      name: `t-${trial}`,
+      breakpoints: Object.fromEntries(bps.map((bp, i) => [`k${i}`, bp])),
+    };
+    const f2: BonesFixture = {
+      name: `t-${trial}-rev`,
+      breakpoints: Object.fromEntries([...bps].reverse().map((bp, i) => [`r${i}`, bp])),
+    };
+    const w = -200 + Math.floor(rand() * 3000);
+    const picked1 = pickBreakpoint(f1, w);
+    const picked2 = pickBreakpoint(f2, w);
+
+    assert.equal(picked1.viewportWidth, picked2.viewportWidth);
+    const bestDiff = Math.abs(picked1.viewportWidth - w);
+    for (const bp of bps) {
+      const diff = Math.abs(bp.viewportWidth - w);
+      assert.ok(bestDiff <= diff);
+      if (diff === bestDiff) assert.ok(picked1.viewportWidth <= bp.viewportWidth);
+    }
+  }
+});

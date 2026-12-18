@@ -75,19 +75,23 @@ export function createSseParser(): SseParser {
     push(text) {
       const frames: RawSseFrame[] = [];
       lineBuffer += text;
-      let idx: number;
-      // while 循环消化所有完整行；最后一个不以换行结尾的片段留在 lineBuffer
-      while ((idx = lineBuffer.search(/\r?\n/)) !== -1) {
-        const line = lineBuffer.slice(0, idx);
-        lineBuffer = lineBuffer.slice(idx).replace(/^\r?\n/, "");
-        consumeLine(line, frames);
+      // 游标扫描避免每行 slice+replace 拷贝整段剩余缓冲（O(N²) → O(N)）
+      let pos = 0;
+      for (;;) {
+        const nl = lineBuffer.indexOf("\n", pos);
+        if (nl === -1) break;
+        const end = nl > pos && lineBuffer.charCodeAt(nl - 1) === 13 ? nl - 1 : nl;
+        consumeLine(lineBuffer.slice(pos, end), frames);
+        pos = nl + 1;
       }
+      if (pos > 0) lineBuffer = lineBuffer.slice(pos);
       return frames;
     },
     flush() {
       const frames: RawSseFrame[] = [];
       if (lineBuffer !== "") {
-        consumeLine(lineBuffer, frames);
+        const end = lineBuffer.endsWith("\r") ? lineBuffer.length - 1 : lineBuffer.length;
+        consumeLine(lineBuffer.slice(0, end), frames);
         lineBuffer = "";
       }
       const frame = dispatch();

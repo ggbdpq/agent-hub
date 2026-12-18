@@ -87,6 +87,8 @@ def restore_snapshots(schedule: bool = True) -> int:
         except Exception as e:  # 旧格式/损坏快照：跳过，但留下痕迹
             logger.warning("跳过无法恢复的任务快照 %s：%s", path.name, e)
             continue
+        if task.taskId != path.stem:
+            continue
         if task.taskId not in _TASKS:
             _TASKS[task.taskId] = task
             count += 1
@@ -94,8 +96,10 @@ def restore_snapshots(schedule: bool = True) -> int:
                 _spawn(_run(task.taskId, resume=True))
         global _SEQ_DATE, _SEQ_N
         if task.taskNo.startswith("YH") and task.taskNo[2:10] == _today():
-            _SEQ_DATE = _today()
-            _SEQ_N = max(_SEQ_N, int(task.taskNo[10:]))
+            suffix = task.taskNo[10:]
+            if len(suffix) <= 18 and suffix.isascii() and suffix.isdigit():
+                _SEQ_DATE = _today()
+                _SEQ_N = max(_SEQ_N, int(suffix))
     return count
 
 

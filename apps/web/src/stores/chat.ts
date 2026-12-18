@@ -50,27 +50,41 @@ export const useChatStore = create<ChatState>((set, get) => {
   // 注意不能用 useRef——这里不是 React 组件，Hooks 规则不允许（否则 Invalid hook call）。
   let abortRef: AbortController | null = null;
 
-  const patchAgentMessage = (agentId: string, patch: (m: ChatMessage) => ChatMessage) =>
+  // 合并 phase 与消息更新为单次 set，避免每个 token 触发两次 Zustand 通知
+  const patchAgent = (
+    agentId: string,
+    patch: (m: ChatMessage) => ChatMessage,
+    phase?: StreamingPhase,
+  ) =>
     set((s) => ({
+      ...(phase ? { phase } : null),
       messages: s.messages.map((m) => (m.id === agentId ? patch(m) : m)),
     }));
 
-  const appendSegment = (agentId: string, segment: Segment) =>
-    patchAgentMessage(agentId, (m) => ({ ...m, segments: [...m.segments, segment] }));
+  const appendSegment = (agentId: string, segment: Segment, phase?: StreamingPhase) =>
+    patchAgent(agentId, (m) => ({ ...m, segments: [...m.segments, segment] }), phase);
 
   const upsertThought = (agentId: string, seq: number, text: string, final: boolean) =>
-    patchAgentMessage(agentId, (m) => {
-      const idx = m.segments.findIndex((seg) => seg.kind === "thought" && seg.seq === seq);
-      if (idx === -1) {
-        return { ...m, segments: [...m.segments, { kind: "thought", seq, text, final }] };
-      }
-      return {
-        ...m,
-        segments: m.segments.map((seg, i) =>
-          i === idx && seg.kind === "thought" ? { ...seg, text: seg.text + text, final } : seg,
-        ),
-      };
-    });
+    patchAgent(
+      agentId,
+      (m) => {
+        // translate 只给最后一段发结束帧，新段开始时收起前面的思考。
+        const idx = m.segments.findIndex((seg) => seg.kind === "thought" && seg.seq === seq);
+        if (idx === -1) {
+          const segments = m.segments.map((seg) =>
+            seg.kind === "thought" && !seg.final ? { ...seg, final: true } : seg,
+          );
+          return { ...m, segments: [...segments, { kind: "thought", seq, text, final }] };
+        }
+        return {
+          ...m,
+          segments: m.segments.map((seg, i) =>
+            i === idx && seg.kind === "thought" ? { ...seg, text: seg.text + text, final } : seg,
+          ),
+        };
+      },
+      "thinking",
+    );
 
   return {
     messages: [],
@@ -98,41 +112,34 @@ export const useChatStore = create<ChatState>((set, get) => {
           const parsed = AgentStreamEvent.parse(event);
           switch (parsed.type) {
             case "thought":
-              set({ phase: "thinking" });
               upsertThought(agentId, parsed.seq, parsed.text, parsed.final);
               break;
             case "card":
-              set({ phase: "answering" });
-              appendSegment(agentId, { kind: "card", payload: parsed.payload });
+              appendSegment(agentId, { kind: "card", payload: parsed.payload }, "answering");
               break;
             case "evidence":
               appendSegment(agentId, { kind: "evidence", evidence: parsed.evidence });
               break;
-            case "token": {
-              set({ phase: "answering" });
-              // 连续 token 合并进最后一个 token 段（打字机）
-              const target = get().messages.find((m) => m.id === agentId);
-              const last = target?.segments.at(-1);
-              if (last?.kind === "token") {
-                patchAgentMessage(agentId, (m) => ({
-                  ...m,
-                  segments: m.segments.map((seg, i) =>
-                    i === m.segments.length - 1 && seg.kind === "token"
-                      ? { ...seg, text: seg.text + parsed.text }
-                      : seg,
-                  ),
-                }));
-              } else {
-                appendSegment(agentId, { kind: "token", text: parsed.text });
-              }
+            case "token":
+              patchAgent(
+                agentId,
+                (m) => {
+                  const last = m.segments.at(-1);
+                  if (last?.kind === "token") {
+                    const next = m.segments.slice();
+                    next[next.length - 1] = { kind: "token", text: last.text + parsed.text };
+                    return { ...m, segments: next };
+                  }
+                  return { ...m, segments: [...m.segments, { kind: "token", text: parsed.text }] };
+                },
+                "answering",
+              );
               break;
-            }
             case "done":
               set({ phase: "done" });
               return;
             case "error":
-              patchAgentMessage(agentId, (m) => ({ ...m, error: parsed.message }));
-              set({ phase: "error" });
+              patchAgent(agentId, (m) => ({ ...m, error: parsed.message }), "error");
               return;
           }
         }
@@ -147,8 +154,7 @@ export const useChatStore = create<ChatState>((set, get) => {
               ? error.message
               : String(error);
         console.error("[agent] 流式事件异常:", error);
-        patchAgentMessage(agentId, (m) => ({ ...m, error: message }));
-        set({ phase: "error" });
+        patchAgent(agentId, (m) => ({ ...m, error: message }), "error");
       } finally {
         if (abortRef === controller) {
           abortRef = null;
@@ -168,22 +174,22 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     openEvidence: (evidenceId) => {
-      // 结论与依据分离：证据流到达时已缓存进 segment，抽屉按 id 装配
-      const found = get()
-        .messages.flatMap((m) => m.segments)
-        .find(
-          (seg): seg is Extract<Segment, { kind: "evidence" }> =>
-            seg.kind === "evidence" && seg.evidence.id === evidenceId,
-        );
+      let found: Evidence | null = null;
+      outer: for (const msg of get().messages) {
+        for (const seg of msg.segments) {
+          if (seg.kind === "evidence" && seg.evidence.id === evidenceId) {
+            found = seg.evidence;
+            break outer;
+          }
+        }
+      }
       if (!found) return;
+      const active = found;
       set((s) => ({
         evidenceDrawer: {
           open: true,
-          active: found.evidence,
-          history: [
-            ...s.evidenceDrawer.history.filter((e) => e.id !== found.evidence.id),
-            found.evidence,
-          ],
+          active,
+          history: [...s.evidenceDrawer.history.filter((e) => e.id !== active.id), active],
         },
       }));
     },

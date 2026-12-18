@@ -8,6 +8,7 @@
 - 乱序/非法状态拒绝：closed 单不再回调成功
 """
 import hashlib
+import hmac
 import os
 import uuid
 from datetime import datetime, timezone
@@ -89,7 +90,7 @@ def handle_payment_notify(order_id: str, channel: PaymentChannel, sign: str) -> 
         # 渠道与下单时不一致：签名体系不同渠道不可互认（微信签名打不进支付宝单）
         return {"ok": False, "reason": "channel_mismatch"}
 
-    if sign != _sign(order_id, channel.value):
+    if not sign.isascii() or not hmac.compare_digest(sign, _sign(order_id, channel.value)):
         return {"ok": False, "reason": "bad_sign"}
 
     if order.status == OrderStatus.PAID:

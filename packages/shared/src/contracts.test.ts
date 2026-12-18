@@ -78,3 +78,49 @@ test("契约示例：巡检报告（findings/工单/覆盖率）", () => {
   assert.equal(report.findings[1].level, "critical");
   assert.equal(report.workOrders[0].status, "draft");
 });
+
+test("属性测试：pydantic None → JSON null 与 undefined 双兼容（历史缺陷 Q61 回归）", () => {
+  const baseTask = {
+    taskId: "t1",
+    taskNo: "YH20260914001",
+    kind: "care_plan" as const,
+    status: "queued" as const,
+    progress: 0,
+  };
+  for (const result of [null, undefined, { title: "t", sections: [] }]) {
+    for (const failReason of [null, undefined, "timeout"]) {
+      const parsed = TaskSnapshot.safeParse({ ...baseTask, result, failReason });
+      assert.equal(parsed.success, true);
+    }
+  }
+
+  const baseOrder = {
+    orderId: "o1",
+    orderNo: "DD20260914001",
+    flowerName: "玫瑰",
+    amountFen: 100,
+    channel: "wechat" as const,
+    status: "created" as const,
+  };
+  for (const paidAt of [null, undefined, "2026-09-14T10:00:00+00:00"]) {
+    assert.equal(Order.safeParse({ ...baseOrder, paidAt }).success, true);
+  }
+
+  // 边界不变量：非法金额/进度/空商品列表必须被契约拒绝
+  for (const badAmount of [-100, -1, 0, 12.5]) {
+    assert.equal(Order.safeParse({ ...baseOrder, amountFen: badAmount }).success, false);
+  }
+  for (const badProgress of [-1, 101, 50.5]) {
+    assert.equal(TaskSnapshot.safeParse({ ...baseTask, progress: badProgress }).success, false);
+  }
+  assert.equal(
+    FlowerCardPayload.safeParse({
+      scene: "daily",
+      title: "t",
+      reason: "r",
+      items: [],
+      evidenceRefs: [],
+    }).success,
+    false,
+  );
+});

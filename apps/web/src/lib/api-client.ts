@@ -14,6 +14,7 @@ export class ApiError extends Error {
     public readonly code: "HTTP" | "BUSINESS" | "CONTRACT",
     message: string,
     public readonly detail?: unknown,
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -56,7 +57,7 @@ export async function request<T>(options: RequestOptions<T>): Promise<T> {
 
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new ApiError("HTTP", `HTTP ${res.status} ${res.statusText}`, detail);
+    throw new ApiError("HTTP", `HTTP ${res.status} ${res.statusText}`, detail, res.status);
   }
 
   const payload: unknown = await res.json().catch(() => {

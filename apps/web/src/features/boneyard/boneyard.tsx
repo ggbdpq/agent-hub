@@ -59,7 +59,8 @@ export function Boneyard({ name, loading, enabled = true, children, className }:
   if (!enabled) return <>{children}</>;
 
   const skeletonLoading = loading || shouldForcePreview(name);
-  const fixture = getBones(name);
+  const fixture = skeletonLoading ? getBones(name) : undefined;
+  const breakpoint = fixture && width > 0 ? pickBreakpoint(fixture, width) : null;
 
   return (
     <div ref={rootRef} className={cn("relative", className)} data-boneyard-root={name}>
@@ -68,17 +69,17 @@ export function Boneyard({ name, loading, enabled = true, children, className }:
         {children}
       </div>
       {/* 骨架 overlay：纯视觉，不拦截交互 */}
-      {skeletonLoading && fixture && width > 0 && (
+      {breakpoint && (
         <div
           data-boneyard-overlay
           aria-hidden
           className="pointer-events-none absolute inset-0 z-10 overflow-hidden rounded-[inherit] bg-background"
         >
-          {pickBreakpoint(fixture, width).bones.map((bone, index) => (
+          {breakpoint.bones.map((bone, index) => (
             <div
               key={index}
               className="absolute animate-pulse bg-muted"
-              style={boneStyle(bone, pickBreakpoint(fixture, width).height)}
+              style={boneStyle(bone, breakpoint.height)}
             />
           ))}
         </div>

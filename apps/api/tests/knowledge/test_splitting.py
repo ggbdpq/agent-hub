@@ -60,7 +60,7 @@ def test_corpus_yields_30_docs_with_expected_sections() -> None:
     chunk = chunks["告警阈值"]
     assert chunk.chunk_id == "pv_inverter-thresholds#光伏逆变器异常判据与告警阈值/告警阈值#1"
     assert "> 85" in chunk.text  # 告警阈值正文随块保留
-    assert chunk.source_path.endswith("fixtures/inspection/corpus/pv_inverter-thresholds.md")
+    assert chunk.source_path == "fixtures/inspection/corpus/pv_inverter-thresholds.md"
     # 标题路径作为前缀出现在块文本中（供词法/向量通道匹配标题词）
     assert chunk.text.startswith("[光伏逆变器异常判据与告警阈值/告警阈值]")
 
