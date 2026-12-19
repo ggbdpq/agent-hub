@@ -130,7 +130,10 @@ test("仅末段收到结束帧时，前面的思考段也已结束", async (t) =
   emit(streams[0], { type: "done", replyId: "current" });
   await current;
   const segments = useChatStore.getState().messages.at(-1)?.segments;
-  assert.deepEqual(segments?.map((s) => s.kind === "thought" && s.final), [true, true]);
+  assert.deepEqual(
+    segments?.map((s) => s.kind === "thought" && s.final),
+    [true, true],
+  );
 });
 
 test("停止后保留正文并收起思考，旧流后到的错误不能覆盖新回答", async (t) => {
@@ -183,9 +186,17 @@ test("依据按本条回答查找，同名引用、缺失、清空都不串轮",
     const current = state().sendMessage(source);
     await setImmediate();
     const stream = streams.at(-1)!;
-    emit(stream, { type: "evidence", evidence: {
-      id: "相同:id", source, sourceKind: "care_record", credibility: 85, quote: source, analyzedAt: "今天",
-    } });
+    emit(stream, {
+      type: "evidence",
+      evidence: {
+        id: "相同:id",
+        source,
+        sourceKind: "care_record",
+        credibility: 85,
+        quote: source,
+        analyzedAt: "今天",
+      },
+    });
     emit(stream, { type: "done", replyId: source });
     await current;
     state().openEvidence(state().messages.at(-1)!.id, "相同:id");

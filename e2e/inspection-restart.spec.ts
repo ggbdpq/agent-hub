@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   ApiProcess,
-  cleanupDb,
   collectRunEvents,
-  dbPaths,
   ledgerRows,
   startWeb,
   WEB_ORIGIN,
@@ -19,14 +17,7 @@ import {
  * - web Vite :8890 程序化启动，/api 代理指向 :8818，与共享栈（8888/8808/8809）零端口
  *   冲突，可与既有 spec 同命令共存（本用例未启用时 beforeAll 不启动任何进程）。
  *
- * 恢复链路：页面恢复锚点（localStorage runId+lastSeq）→ reload 后拉详情 + 从 0 重放
- * 事件重建时间线/审批条 → 服务端旧租约过期（默认 15s）→ 新 worker 重认领（run.resumed）
- * → 续跑到终态。不依赖 vite 代理的断连传播行为——重启后以 reload 主动重连
- * （与既有"刷新恢复"用例同口径；页内 Last-Event-ID 自动重连在 API 掉线窗口内
- * 会因 getRun 失败而中止，这是页面层已知边界，不在本 spec 范围）。
- *
- * R-Y1 补丁已合入（runner pending-interrupt 分支 await 异步 approver），
- * 门闩已移除（R-Y3）：默认随 pnpm test:e2e 常驻；pnpm test:e2e:restart 可单独跑。
+ * 刷新按 runId 重建时间线，页内按已消费的序号续传。每条用例使用自己的输出目录。
  */
 test.setTimeout(150_000);
 
@@ -35,15 +26,22 @@ let web: Awaited<ReturnType<typeof startWeb>> | null = null;
 
 test.beforeAll(async () => {
   test.setTimeout(60_000);
-  await cleanupDb(dbPaths("y1"));
-  await cleanupDb(dbPaths("y2"));
   web = await startWeb();
-  api = new ApiProcess(dbPaths("y1"));
+});
+
+test.beforeEach(async ({}, info) => {
+  api = new ApiProcess({
+    runsDb: info.outputPath("runs.sqlite"),
+    checkpoints: info.outputPath("checkpoints.sqlite"),
+  });
   await api.start();
 });
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   await api?.kill9();
+});
+
+test.afterAll(async () => {
   await web?.close();
 });
 
@@ -170,30 +168,42 @@ test("Y1 运行中 SIGKILL 重启：页面恢复续跑到终态，写工具不�
 test("Y2 审批等待期 SIGKILL 重启：审批条恢复 → 批准 → 报告完成，派工只执行一次", async ({
   page,
 }) => {
-  // 独立 db：杀掉 Y1 的 API，换 y2 库重新拉起（避免上一条用例的历史 run 干扰）
-  await api!.kill9();
-  await cleanupDb(dbPaths("y2"));
-  api = new ApiProcess(dbPaths("y2"));
-  await api!.start();
-
   await page.goto(`${WEB_ORIGIN}/runs`);
   const runId = await startInspection(page);
 
   // 运行至审批等待：此刻 create_work_order 已完成落账本，interrupt 检查点已持久化
   await expect(page.getByRole("button", { name: "批准派无人机" })).toBeVisible({ timeout: 20_000 });
 
-  // SIGKILL → 同一 db（runs+checkpoints）重启 → 页面 reload 恢复
+  // 首次恢复遇到临时故障。重查同一个 run，随后只丢弃审批的回包。
   await api!.kill9();
   await api!.start();
+  await page.route("**/runs/" + runId, (route) => route.fulfill({ status: 503 }), { times: 1 });
   await page.reload();
+  await page.getByRole("button", { name: "重新连接巡检" }).click();
+  const accepted = Promise.withResolvers<number>();
+  let decisions = 0;
+  await page.route("**/approvals/*", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    decisions++;
+    const response = await route.fetch();
+    await route.abort();
+    accepted.resolve(response.status());
+  });
 
   // 恢复锚点重放全量事件：未决审批条仍然在（不需要重新发起巡检）
   await expect(page.getByRole("button", { name: "批准派无人机" })).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "批准派无人机" }).click();
 
-  // 重认领需等旧租约过期（≤15s）+ 恢复执行 → 报告完成
+  expect(await accepted.promise).toBe(200);
+  await api!.kill9();
+  await api!.start();
+  await page.reload();
+
+  // 重认领后按原决定执行，不能要求用户重新批准。
   await expect(page.getByText("巡检报告")).toBeVisible({ timeout: 45_000 });
   await expect(page.getByText(/审批通过/).first()).toBeVisible();
+  expect(decisions).toBe(1);
+  await expect(page.getByRole("button", { name: "拒绝" })).toHaveCount(0);
   await expect(page.getByText(/覆盖率 100%/)).toBeVisible();
 
   await assertWriteToolsExecutedOnce(runId, api!.runsDb);

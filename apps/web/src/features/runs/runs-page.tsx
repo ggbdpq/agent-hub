@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { pendingApproval, isTerminal, isNextEvent, missingDevices, deviceSummary } from "./run-state";
+import {
+  pendingApproval,
+  isTerminal,
+  isNextEvent,
+  missingDevices,
+  deviceSummary,
+} from "./run-state";
 import { ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +16,7 @@ import type { InspectionReport } from "@shared/index";
 import {
   createRun,
   getRun,
+  approvalAccepted,
   resolveApproval,
   reportOf,
   saveResumeAnchor,
@@ -39,13 +46,17 @@ const NODE_LABEL: Record<string, string> = {
 };
 const TOOL_EVENTS = new Set(["tool.called", "tool.result", "tool.denied", "tool.deduplicated"]);
 
-
-function ApprovalBar({ runId, approval }: {
+function ApprovalBar({
+  runId,
+  approval,
+}: {
   runId: string;
   approval: NonNullable<ReturnType<typeof pendingApproval>>;
 }) {
-  const [phase, setPhase] = useState<"ready" | "sending" | "unknown" | "checking" | "accepted">("ready");
-  const { approvalId, question, devices, seq } = approval;
+  const [phase, setPhase] = useState<"ready" | "sending" | "unknown" | "checking" | "accepted">(
+    "checking",
+  );
+  const { approvalId, question, devices } = approval;
 
   async function decide(approved: boolean) {
     setPhase("sending");
@@ -57,35 +68,30 @@ function ApprovalBar({ runId, approval }: {
     }
   }
 
-  async function verify() {
-    setPhase("checking");
-    // 只重读本张审批单，主时间线继续接收决定。核实不发 POST。
-    const probe = streamRunEvents(runId, {
-      lastSeq: seq - 1,
-      onEvent(event) {
-        if (event.runId !== runId || event.seq !== seq || pendingApproval([event])?.approvalId !== approvalId) {
-          probe.abort();
-          setPhase("unknown");
-          return;
-        }
-        void getRun(runId).then((fresh) => {
-          setPhase(isTerminal(fresh.status) ? "accepted" : "ready");
-        }).catch(() => setPhase("unknown"));
-        probe.abort();
-      },
-    });
-    try {
-      await probe.promise;
-      setPhase("unknown");
-    } catch (err) {
-      if (!(err instanceof DOMException && err.name === "AbortError")) setPhase("unknown");
-    }
-  }
+  useEffect(() => {
+    if (phase !== "checking") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      try {
+        const accepted = await approvalAccepted(runId, approvalId, signal);
+        if (!signal.aborted) setPhase(accepted ? "accepted" : "ready");
+      } catch {
+        if (!signal.aborted) setPhase("unknown");
+      }
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [runId, approvalId, phase]);
 
   return (
     <div className="rounded border border-amber-300 bg-amber-50 p-3">
       <div className="mb-2 text-sm font-medium">{question}</div>
-      <div className="mb-3 text-xs text-muted-foreground">待复核设备：{devices.join("、") || "-"}</div>
+      <div className="mb-3 text-xs text-muted-foreground">
+        待复核设备：{devices.join("、") || "-"}
+      </div>
       <div role="status" className="mb-2 text-sm">
         {phase === "sending" && "正在提交审批…"}
         {phase === "accepted" && "已受理，等待审批结果…"}
@@ -93,11 +99,22 @@ function ApprovalBar({ runId, approval }: {
         {phase === "checking" && "正在核实审批结果…"}
       </div>
       {phase === "unknown" || phase === "checking" ? (
-        <Button size="sm" disabled={phase === "checking"} onClick={verify}>核实审批结果</Button>
+        <Button size="sm" disabled={phase === "checking"} onClick={() => setPhase("checking")}>
+          核实审批结果
+        </Button>
       ) : (
         <div className="flex gap-2">
-          <Button size="sm" disabled={phase !== "ready"} onClick={() => decide(true)}>批准派无人机</Button>
-          <Button size="sm" disabled={phase !== "ready"} variant="outline" onClick={() => decide(false)}>拒绝</Button>
+          <Button size="sm" disabled={phase !== "ready"} onClick={() => decide(true)}>
+            批准派无人机
+          </Button>
+          <Button
+            size="sm"
+            disabled={phase !== "ready"}
+            variant="outline"
+            onClick={() => decide(false)}
+          >
+            拒绝
+          </Button>
         </div>
       )}
     </div>
@@ -149,9 +166,7 @@ function NodeSection({ node, events }: { node: string; events: RunEvent[] }) {
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolEvents = events.filter((e) => TOOL_EVENTS.has(e.type));
   const phaseEvents = events.filter((e) => !TOOL_EVENTS.has(e.type) && e.type !== "metric.usage");
-  const summaries = phaseEvents
-    .map(summarizeEvent)
-    .filter((s): s is string => s !== null);
+  const summaries = phaseEvents.map(summarizeEvent).filter((s): s is string => s !== null);
 
   return (
     <section className="rounded-lg border p-3">
@@ -193,7 +208,8 @@ function NodeSection({ node, events }: { node: string; events: RunEvent[] }) {
 function Timeline({ events }: { events: RunEvent[] }) {
   const groups = useMemo(() => groupByNode(events), [events]);
   const ordered = [...groups.entries()].sort(
-    (a, b) => NODE_ORDER.indexOf(a[0] as (typeof NODE_ORDER)[number]) -
+    (a, b) =>
+      NODE_ORDER.indexOf(a[0] as (typeof NODE_ORDER)[number]) -
       NODE_ORDER.indexOf(b[0] as (typeof NODE_ORDER)[number]),
   );
   return (
@@ -205,14 +221,23 @@ function Timeline({ events }: { events: RunEvent[] }) {
   );
 }
 
-function ReportView({ report, requested, events }: {
+function ReportView({
+  report,
+  requested,
+  events,
+}: {
   report: InspectionReport;
   requested: unknown;
   events: RunEvent[];
 }) {
   const missing = missingDevices(requested, report.findings, events);
   const levels = { normal: "未发现异常", warning: "预警", critical: "严重" };
-  const orders = { draft: "草稿，待确认", approved: "已批准", rejected: "已拒绝", executed: "已执行" };
+  const orders = {
+    draft: "草稿，待确认",
+    approved: "已批准",
+    rejected: "已拒绝",
+    executed: "已执行",
+  };
   const levelColor: Record<string, string> = {
     normal: "bg-emerald-100 text-emerald-800",
     warning: "bg-amber-100 text-amber-800",
@@ -223,7 +248,9 @@ function ReportView({ report, requested, events }: {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           巡检报告
-          <Badge variant="outline">{{ completed: "已完成", partial: "部分完成", failed: "检查失败" }[report.status]}</Badge>
+          <Badge variant="outline">
+            {{ completed: "已完成", partial: "部分完成", failed: "检查失败" }[report.status]}
+          </Badge>
           <span className="text-xs font-normal text-muted-foreground">
             覆盖率 {Math.round(report.coverage * 100)}%
           </span>
@@ -237,15 +264,21 @@ function ReportView({ report, requested, events }: {
         ))}
         {report.findings.map((f) => (
           <div key={f.deviceId} className="flex items-start gap-2">
-            <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${levelColor[f.level] ?? ""}`}>{levels[f.level]}</span>
+            <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${levelColor[f.level] ?? ""}`}>
+              {levels[f.level]}
+            </span>
             <div>
               <div className="font-medium">{f.deviceId}</div>
-              <div className="text-muted-foreground">{deviceSummary(f.deviceId, f.summary, report.findings)}</div>
+              <div className="text-muted-foreground">
+                {deviceSummary(f.deviceId, f.summary, report.findings)}
+              </div>
               {f.evidenceChunkIds.length > 0 ? (
                 <div className="font-mono text-xs text-muted-foreground">
                   证据：{f.evidenceChunkIds.join("，")}
                 </div>
-              ) : <div className="text-xs text-muted-foreground">暂无证据引用</div>}
+              ) : (
+                <div className="text-xs text-muted-foreground">暂无证据引用</div>
+              )}
             </div>
           </div>
         ))}
@@ -342,7 +375,11 @@ export function RunsPage() {
         .split(/[,，\s]+/)
         .map((s) => s.trim())
         .filter(Boolean);
-      const created = await createRun({ site: site.trim(), deviceIds: ids, goal: goal.trim() || null });
+      const created = await createRun({
+        site: site.trim(),
+        deviceIds: ids,
+        goal: goal.trim() || null,
+      });
       setRecord(created);
       saveResumeAnchor(created.runId);
       setRunId(created.runId);
@@ -380,31 +417,44 @@ export function RunsPage() {
       </Card>
 
       {error ? (
-        <div role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+        <div
+          role="alert"
+          className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+        >
           {error}
           {runId && (
-            <Button size="sm" variant="outline" onClick={() => {
-              setError(null);
-              setRetry((n) => n + 1);
-            }}>重新连接巡检</Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setError(null);
+                setRetry((n) => n + 1);
+              }}
+            >
+              重新连接巡检
+            </Button>
           )}
         </div>
       ) : null}
 
-      {record && !terminal && approval ? (
+      {record && !terminal && approval && !error ? (
         <ApprovalBar key={approval.approvalId} runId={record.runId} approval={approval} />
       ) : null}
 
       {record ? (
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-sm">
-            <Badge variant="outline">{terminal ? record.status : approval ? "等待审批" : started ? "巡检中" : "排队中"}</Badge>
+            <Badge variant="outline">
+              {terminal ? record.status : approval ? "审批中" : started ? "巡检中" : "排队中"}
+            </Badge>
             <span className="font-mono text-xs text-muted-foreground">
               run {record.runId.slice(0, 8)} · 第 {started?.attempt ?? record.attempt} 次执行
             </span>
           </div>
           {events.length > 0 ? <Timeline events={events} /> : null}
-          {terminal && report ? <ReportView report={report} requested={record.input.deviceIds} events={events} /> : null}
+          {terminal && report ? (
+            <ReportView report={report} requested={record.input.deviceIds} events={events} />
+          ) : null}
         </div>
       ) : null}
     </div>

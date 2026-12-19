@@ -2,20 +2,21 @@
 
 - 花语对话与证据接口在 apps/agent（TS，:8809），本服务只保留任务/订单/支付（ADR-0003）。
 - 巡检多智能体走新路由 /api/runs（绞杀者模式）：POST 创建（支持 Idempotency-Key 头）、
-  GET 详情、GET events（SSE，支持 Last-Event-ID 续传）、POST cancel、POST approvals。
+  GET 详情、GET events（SSE，支持 Last-Event-ID 续传）、POST cancel、HEAD/POST approvals。
 - lifespan 中装配 SQLite RunStore + 工具账本 + WorkerPool + Reclaimer + AsyncSqliteSaver
   检查点 + 审批中心（approver 经 Future 等待 HTTP 决定，超时默认拒绝）。
 """
 
 import asyncio
 import os
+import sqlite3
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -50,78 +51,68 @@ _TERMINAL_STATUSES: set[str] = {"completed", "failed", "cancelled", "partial"}
 
 
 class ApprovalHub:
-    """进程内审批中心：runner 的 approver 回调 await Future，HTTP 端点 resolve。
+    """单进程通知等待者。首次决定先写入运行库，重启后可按原审批单领取。"""
 
-    - 审批结果只被消费一次：resolve 后即摘除，重复 POST 返回 409；
-    - 决定先行：POST 早于编排到达审批点时缓冲决定，approver 领取后立即返回
-      （消除"事件已发、Future 未注册"窗口内的竞态拒绝）。
-    """
-
-    _DECIDED_TTL_S = 600.0  # 决定先行缓冲的存活期（审查 R4：防永不被领取的泄漏）
-
-    def __init__(self, timeout_s: float = _APPROVAL_TIMEOUT_S) -> None:
+    def __init__(self, db: str, timeout_s: float = _APPROVAL_TIMEOUT_S) -> None:
         self._pending: dict[str, asyncio.Future[dict]] = {}
-        self._decided: dict[str, tuple[dict, float]] = {}  # decision + 存入时刻（monotonic）
-        self._consumed: set[str] = set()  # 已送达 runner 的决定（重复 POST 一律 409）
         self._timeout_s = timeout_s
+        self._db = sqlite3.connect(db, isolation_level=None)
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS approval_receipts ("
+            "approval_id TEXT PRIMARY KEY, approved INTEGER NOT NULL, note TEXT)"
+        )
 
-    def _expire_decided(self) -> None:
-        import time as _time
-
-        now = _time.monotonic()
-        stale = [k for k, (_, ts) in self._decided.items() if now - ts > self._DECIDED_TTL_S]
-        for k in stale:
-            self._decided.pop(k, None)
+    def receipt(self, approval_id: str) -> dict | None:
+        row = self._db.execute(
+            "SELECT approved, note FROM approval_receipts WHERE approval_id=?", (approval_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return {"approvalId": approval_id, "approved": bool(row[0]), "note": row[1]}
 
     async def approver(self, payload: dict) -> dict:
         approval_id = str(payload.get("approvalId") or payload.get("approval_id") or "")
         if not approval_id:
             return {"approved": False, "approval_id": "", "note": "payload 缺 approval_id，默认拒绝"}
-        self._expire_decided()
-        if approval_id in self._decided:
-            self._consumed.add(approval_id)
-            decision, _ = self._decided.pop(approval_id)  # 决定已先行到达
+        decision = self.receipt(approval_id)
+        if decision is not None:
             return decision
-        loop = asyncio.get_running_loop()
-        fut: asyncio.Future[dict] = loop.create_future()
+        fut = asyncio.get_running_loop().create_future()
         self._pending[approval_id] = fut
         try:
-            decision = await asyncio.wait_for(fut, timeout=self._timeout_s)
-            self._consumed.add(approval_id)
-            return decision
+            return await asyncio.wait_for(fut, timeout=self._timeout_s)
         except TimeoutError:
-            self._consumed.add(approval_id)  # 审批窗口已关闭，迟到决定应被拒
-            return {
+            decision = {
                 "approved": False,
-                "approval_id": approval_id,
+                "approvalId": approval_id,
                 "note": f"审批等待超时（{self._timeout_s:.0f}s），安全缺省拒绝",
             }
+            self.resolve(approval_id, decision)
+            return self.receipt(approval_id) or decision
         finally:
             self._pending.pop(approval_id, None)
 
     def resolve(self, approval_id: str, decision: dict) -> bool:
-        if approval_id in self._consumed or approval_id in self._decided:
-            return False  # 已送达或已缓冲待领：结果只消费一次
+        inserted = self._db.execute(
+            "INSERT INTO approval_receipts (approval_id, approved, note) VALUES (?, ?, ?) "
+            "ON CONFLICT(approval_id) DO NOTHING",
+            (approval_id, decision["approved"], decision.get("note")),
+        )
+        if not inserted.rowcount:
+            return False
         fut = self._pending.get(approval_id)
-        if fut is not None:
-            if fut.done():
-                return False
+        if fut is not None and not fut.done():
             fut.set_result(decision)
-            self._consumed.add(approval_id)
-            return True
-        import time as _time
-
-        self._decided[approval_id] = (decision, _time.monotonic())  # 决定先行：缓冲待领
         return True
 
     def shutdown(self) -> None:
-        """收尾：未决审批一律按拒绝解除，让等待中的 runner 尽快落终态。"""
         for fut in self._pending.values():
             if not fut.done():
                 fut.set_result({"approved": False, "approvalId": "", "note": "服务关闭，默认拒绝"})
         self._pending.clear()
-        self._decided.clear()
-        self._consumed.clear()
+
+    def close(self) -> None:
+        self._db.close()
 
 
 def _default_retriever() -> HybridRetriever:
@@ -164,7 +155,7 @@ def create_app(
         )
         store = SqliteRunStore(db)
         ledger = SqliteLedger(db)
-        hub = ApprovalHub(timeout_s=approval_timeout_s)
+        hub = ApprovalHub(db, timeout_s=approval_timeout_s)
         state = SimpleNamespace(store=store, ledger=ledger, hub=hub)
         stop = asyncio.Event()
         pool_task: asyncio.Task | None = None
@@ -204,6 +195,7 @@ def create_app(
                 pending = [t for t in (pool_task, reclaimer_task) if t is not None]
                 if pending:
                     await asyncio.gather(*pending, return_exceptions=True)
+                hub.close()
 
     app = FastAPI(title="agent-hub 花语智能体 API", lifespan=lifespan)
 
@@ -362,11 +354,29 @@ def create_app(
         approved: bool
         note: str | None = None
 
+    def approval_run(state, run_id: str, approval_id: str):
+        record = state.store.get(run_id)
+        # ADR-0008 单个中断点，保留决定先于 Future 注册到达的语义。
+        if record is None or approval_id != f"{run_id}:approval:1":
+            raise HTTPException(status_code=404, detail="审批单与巡检不匹配")
+        return record
+
+    @app.head("/api/runs/{run_id}/approvals/{approval_id}")
+    async def check_approval(run_id: str, approval_id: str, request: Request) -> Response:
+        state = request.app.state.runs
+        record = approval_run(state, run_id, approval_id)
+        if state.hub.receipt(approval_id) is not None:
+            return Response(status_code=200)
+        if record.status in _TERMINAL_STATUSES:
+            raise HTTPException(status_code=409, detail="巡检已结束")
+        return Response(status_code=204)
+
     @app.post("/api/runs/{run_id}/approvals/{approval_id}")
     async def resolve_approval(run_id: str, approval_id: str, body: ApprovalDecision, request: Request) -> dict:
         state = request.app.state.runs
         decision = {"approved": body.approved, "approvalId": approval_id, "note": body.note}
-        if not state.hub.resolve(approval_id, decision):
+        record = approval_run(state, run_id, approval_id)
+        if record.status in _TERMINAL_STATUSES or not state.hub.resolve(approval_id, decision):
             raise HTTPException(status_code=409, detail="审批单不存在或已消费（结果只消费一次）")
         return {"ok": True, "approval_id": approval_id, "approved": body.approved}
 

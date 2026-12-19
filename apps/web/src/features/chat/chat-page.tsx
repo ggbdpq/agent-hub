@@ -109,7 +109,11 @@ const MessageRow = memo(function MessageRow({
             ))}
           </div>
         </Boneyard>
-        {message.stopped && <p role="status" className="mt-2 text-sm text-muted-foreground">已停止生成</p>}
+        {message.stopped && (
+          <p role="status" className="mt-2 text-sm text-muted-foreground">
+            已停止生成
+          </p>
+        )}
         {message.error && (
           <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {message.error}
@@ -193,10 +197,7 @@ export function ChatPage() {
             key={message.id}
             message={message}
             loading={
-              idx === messages.length - 1 &&
-              busy &&
-              message.segments.length === 0 &&
-              !message.error
+              idx === messages.length - 1 && busy && message.segments.length === 0 && !message.error
             }
             onOpenEvidence={openEvidence}
             onOrder={handleOrder}
@@ -208,10 +209,17 @@ export function ChatPage() {
       {/* 输入区 */}
       <div className="shrink-0 border-t p-4">
         {messages.at(-1)?.error && (
-          <Button size="sm" variant="outline" className="mb-2" onClick={() => {
-            const question = messages.at(-2)?.text;
-            if (question) void sendMessage(question);
-          }}>重试上个问题</Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mb-2"
+            onClick={() => {
+              const question = messages.at(-2)?.text;
+              if (question) void sendMessage(question);
+            }}
+          >
+            重试上个问题
+          </Button>
         )}
         <div className="mx-auto flex max-w-3xl items-center gap-2">
           <Input
@@ -220,19 +228,32 @@ export function ChatPage() {
             placeholder={busy ? "花语顾问思考中…" : "说说你的用花场景，例如「送闺蜜生日花束」"}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit(input);
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229)
+                submit(input);
             }}
             disabled={busy}
           />
           {busy ? (
-            <Button variant="destructive" size="icon" onClick={() => {
-              abort();
-              requestAnimationFrame(() => inputRef.current?.focus());
-            }} aria-label="停止生成" title="停止生成">
+            <Button
+              variant="destructive"
+              size="icon"
+              onClick={() => {
+                abort();
+                requestAnimationFrame(() => inputRef.current?.focus());
+              }}
+              aria-label="停止生成"
+              title="停止生成"
+            >
               <Square className="size-4" />
             </Button>
           ) : (
-            <Button size="icon" onClick={() => submit(input)} disabled={!input.trim()} aria-label="发送" title="发送">
+            <Button
+              size="icon"
+              onClick={() => submit(input)}
+              disabled={!input.trim()}
+              aria-label="发送"
+              title="发送"
+            >
               <Send className="size-4" />
             </Button>
           )}

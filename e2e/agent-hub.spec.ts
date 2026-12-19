@@ -100,7 +100,7 @@ test("巡检页：发起巡检 → 审批 → 报告完成（创建到终态全�
   await expect(page.getByText(/覆盖率 100%/)).toBeVisible();
 });
 
-test("巡检页：审批中断 → 刷新页面恢复审批条 → 批准 → 报告（Last-Event-ID 续传）", async ({ page }) => {
+test("巡检页：审批中断 → 刷新页面重建时间线和审批条 → 批准 → 报告", async ({ page }) => {
   await page.goto("/runs");
   await page.getByLabel(/设备 ID/).fill("INV-001, INV-005, INV-002");
   await page.getByRole("button", { name: "发起巡检" }).click();
@@ -108,7 +108,7 @@ test("巡检页：审批中断 → 刷新页面恢复审批条 → 批准 → �
   // critical 设备触发人工审批
   await expect(page.getByText("批准派无人机")).toBeVisible({ timeout: 20_000 });
 
-  // 刷新：恢复锚点（runId+lastSeq）重连带 Last-Event-ID 续传，审批条仍在
+  // 刷新按 runId 从头重放，本页没有可复用的事件游标
   await page.reload();
   await expect(page.getByText("批准派无人机")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "批准派无人机" }).click();
@@ -153,7 +153,9 @@ test("巡检恢复暂时不可达时保留审批，重连不新建", async ({ pa
 
 test("A 的通知迟到不改写 B，已支付后列表刷新失败仍可查询", async ({ page, request }) => {
   async function create(flowerName: string, amountFen: number) {
-    const res = await request.post("/api/orders", { data: { flowerName, amountFen, channel: "wechat" } });
+    const res = await request.post("/api/orders", {
+      data: { flowerName, amountFen, channel: "wechat" },
+    });
     return res.json();
   }
   const a = await create("玫瑰", 6911);

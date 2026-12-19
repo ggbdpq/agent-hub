@@ -71,14 +71,35 @@ export async function createRun(body: CreateRunBody): Promise<z.infer<typeof Run
   return parsed.data;
 }
 
-export async function getRun(runId: string, signal?: AbortSignal): Promise<z.infer<typeof RunRecord>> {
+export async function getRun(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<z.infer<typeof RunRecord>> {
   return request({ url: `/runs/${encodeURIComponent(runId)}`, schema: RunRecord, signal });
 }
 
-export function reportOf(record: z.infer<typeof RunRecord>): z.infer<typeof InspectionReport> | null {
+export function reportOf(
+  record: z.infer<typeof RunRecord>,
+): z.infer<typeof InspectionReport> | null {
   if (!record.result) return null;
   const parsed = InspectionReport.safeParse(record.result);
   return parsed.success ? parsed.data : null;
+}
+
+function approvalPath(runId: string, approvalId: string) {
+  return `/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`;
+}
+
+/** 只核实受理状态。最终决定仍由同一审批单的 resolved 事件确认。 */
+export async function approvalAccepted(runId: string, approvalId: string, signal?: AbortSignal) {
+  const res = await fetch(`/api${approvalPath(runId, approvalId)}`, {
+    method: "HEAD",
+    cache: "no-store",
+    signal,
+  });
+  if (res.status === 200) return true;
+  if (res.status === 204) return false;
+  throw new ApiError("HTTP", "无法核实审批结果");
 }
 
 export async function resolveApproval(
@@ -88,10 +109,14 @@ export async function resolveApproval(
   note?: string,
 ): Promise<void> {
   await request({
-    url: `/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
+    url: approvalPath(runId, approvalId),
     method: "POST",
     data: { approved, note },
-    schema: z.object({ ok: z.literal(true), approval_id: z.literal(approvalId), approved: z.literal(approved) }),
+    schema: z.object({
+      ok: z.literal(true),
+      approval_id: z.literal(approvalId),
+      approved: z.literal(approved),
+    }),
   });
 }
 

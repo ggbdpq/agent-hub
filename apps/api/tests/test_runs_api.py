@@ -156,3 +156,32 @@ def test_events_last_event_id_overflow_is_clamped(tmp_path) -> None:
             # 无事件推送；流在 run 终态后由服务端正常关闭，读到底不抛错、无事件行
             lines = list(resp.iter_lines())
             assert not any(line.startswith("event:") for line in lines)
+
+
+def test_accepted_approval_survives_restart_before_worker_claims(tmp_path) -> None:
+    """决定先行，模拟 200 已受理但回包丢失，重启不能改判或再次等待。"""
+    with _build_client(tmp_path, worker_count=0) as first:
+        run_id = first.post("/api/runs", json=REQUEST.model_dump(by_alias=True)).json()["runId"]
+        approval_id = f"{run_id}:approval:1"
+        url = f"/api/runs/{run_id}/approvals/{approval_id}"
+        assert first.post(url, json={"approved": False, "note": "不派机"}).status_code == 200
+
+    with _build_client(tmp_path) as second:
+        assert second.post(url, json={"approved": True}).status_code == 409
+        assert second.head(url).status_code == 200
+        events = _read_to_terminal(second, run_id)
+        resolved = [e["data"]["payload"] for e in events if e["type"] == "approval.resolved"]
+        assert resolved == [{"approved": False, "note": "不派机", "approvalId": approval_id}]
+        assert events[-1]["type"] == "run.completed"
+        assert not any(e["type"] == "tool.called" and e["data"]["payload"]["tool"] == "dispatch_drone"
+                       for e in events)
+
+
+def test_approval_receipt_is_scoped_to_run(tmp_path) -> None:
+    with _build_client(tmp_path, worker_count=0) as client:
+        body = REQUEST.model_dump(by_alias=True)
+        a, b = [client.post("/api/runs", json=body).json()["runId"] for _ in range(2)]
+        wrong = f"/api/runs/{b}/approvals/{a}:approval:1"
+        assert client.post(wrong, json={"approved": True}).status_code == 404
+        assert client.head(wrong).status_code == 404
+        assert client.head(f"/api/runs/{a}/approvals/{a}:approval:1").status_code == 204

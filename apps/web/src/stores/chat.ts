@@ -63,14 +63,18 @@ export const useChatStore = create<ChatState>((set, get) => {
     }));
 
   const finish = (id: string, phase: "idle" | "done" | "error", error?: string) =>
-    patchAgent(id, (message) => ({
-      ...message,
-      ...(phase === "idle" && { stopped: true }),
-      ...(error && { error }),
-      segments: message.segments.map((seg) =>
-        seg.kind === "thought" && !seg.final ? { ...seg, final: true } : seg,
-      ),
-    }), phase);
+    patchAgent(
+      id,
+      (message) => ({
+        ...message,
+        ...(phase === "idle" && { stopped: true }),
+        ...(error && { error }),
+        segments: message.segments.map((seg) =>
+          seg.kind === "thought" && !seg.final ? { ...seg, final: true } : seg,
+        ),
+      }),
+      phase,
+    );
 
   const appendSegment = (agentId: string, segment: Segment, phase?: StreamingPhase) =>
     patchAgent(agentId, (m) => ({ ...m, segments: [...m.segments, segment] }), phase);
@@ -111,7 +115,11 @@ export const useChatStore = create<ChatState>((set, get) => {
       const userMessage: ChatMessage = { id: nextId("u"), role: "user", segments: [], text };
       const agentId = nextId("a");
       const agentMessage: ChatMessage = { id: agentId, role: "agent", segments: [] };
-      set((s) => ({ messages: [...s.messages, userMessage, agentMessage], phase: "thinking", threadId }));
+      set((s) => ({
+        messages: [...s.messages, userMessage, agentMessage],
+        phase: "thinking",
+        threadId,
+      }));
 
       abortRef?.abort();
       const controller = new AbortController();
@@ -185,14 +193,22 @@ export const useChatStore = create<ChatState>((set, get) => {
     reset: () => {
       abortRef?.abort();
       abortRef = null;
-      set({ messages: [], phase: "idle", threadId: null, evidenceDrawer: { open: false, active: null, history: [] } });
+      set({
+        messages: [],
+        phase: "idle",
+        threadId: null,
+        evidenceDrawer: { open: false, active: null, history: [] },
+      });
     },
 
     openEvidence: (messageId, evidenceId) => {
       const message = get().messages.find((m) => m.id === messageId);
-      const evidence = message?.segments.flatMap((seg) => seg.kind === "evidence" ? [seg.evidence] : []) ?? [];
+      const evidence =
+        message?.segments.flatMap((seg) => (seg.kind === "evidence" ? [seg.evidence] : [])) ?? [];
       const active = evidence.find((item) => item.id === evidenceId) ?? null;
-      const history = get().evidenceDrawer.history.filter((item) => item !== active && evidence.includes(item));
+      const history = get().evidenceDrawer.history.filter(
+        (item) => item !== active && evidence.includes(item),
+      );
       set({ evidenceDrawer: { open: true, active, history: active ? [...history, active] : [] } });
     },
 

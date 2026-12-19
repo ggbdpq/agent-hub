@@ -146,11 +146,18 @@ export function TasksPage() {
 
           {pollError && (
             <div role="alert" className="space-y-2 rounded-lg border p-3 text-sm">
-              <p>查询已暂停（{pollError}）。{task ? "下方为上次确认的进度。" : "已保留原任务。"}</p>
-              <Button variant="outline" onClick={() => {
-                setPollError(null);
-                setRestoring(true);
-              }}>重新查询原任务</Button>
+              <p>
+                查询已暂停（{pollError}）。{task ? "下方为上次确认的进度。" : "已保留原任务。"}
+              </p>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setPollError(null);
+                  setRestoring(true);
+                }}
+              >
+                重新查询原任务
+              </Button>
             </div>
           )}
 
@@ -170,7 +177,9 @@ export function TasksPage() {
               </div>
               {["queued", "running"].includes(task.status) && <Progress value={task.progress} />}
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                {polling && task.status === "running" && <Loader2 className="size-3.5 animate-spin" />}
+                {polling && task.status === "running" && (
+                  <Loader2 className="size-3.5 animate-spin" />
+                )}
                 {task.status === "completed" && (
                   <CheckCircle2 className="size-4 text-emerald-600" />
                 )}
