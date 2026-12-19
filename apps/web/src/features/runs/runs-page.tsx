@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { pendingApproval, isTerminal, isNextEvent } from "./run-state";
+import { pendingApproval, isTerminal, isNextEvent, missingDevices, deviceSummary } from "./run-state";
 import { ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -205,7 +205,14 @@ function Timeline({ events }: { events: RunEvent[] }) {
   );
 }
 
-function ReportView({ report }: { report: InspectionReport }) {
+function ReportView({ report, requested, events }: {
+  report: InspectionReport;
+  requested: unknown;
+  events: RunEvent[];
+}) {
+  const missing = missingDevices(requested, report.findings, events);
+  const levels = { normal: "未发现异常", warning: "预警", critical: "严重" };
+  const orders = { draft: "草稿，待确认", approved: "已批准", rejected: "已拒绝", executed: "已执行" };
   const levelColor: Record<string, string> = {
     normal: "bg-emerald-100 text-emerald-800",
     warning: "bg-amber-100 text-amber-800",
@@ -216,24 +223,29 @@ function ReportView({ report }: { report: InspectionReport }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           巡检报告
-          <Badge variant="outline">{report.status}</Badge>
+          <Badge variant="outline">{{ completed: "已完成", partial: "部分完成", failed: "检查失败" }[report.status]}</Badge>
           <span className="text-xs font-normal text-muted-foreground">
             覆盖率 {Math.round(report.coverage * 100)}%
           </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
+        {missing.map(({ id, label }) => (
+          <div key={id} className="rounded bg-amber-50 p-2 text-amber-900">
+            {id} · {label}，请核对设备信息后复查。
+          </div>
+        ))}
         {report.findings.map((f) => (
           <div key={f.deviceId} className="flex items-start gap-2">
-            <span className={`rounded px-1.5 py-0.5 text-xs ${levelColor[f.level] ?? ""}`}>{f.level}</span>
+            <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${levelColor[f.level] ?? ""}`}>{levels[f.level]}</span>
             <div>
               <div className="font-medium">{f.deviceId}</div>
-              <div className="text-muted-foreground">{f.summary}</div>
+              <div className="text-muted-foreground">{deviceSummary(f.deviceId, f.summary, report.findings)}</div>
               {f.evidenceChunkIds.length > 0 ? (
                 <div className="font-mono text-xs text-muted-foreground">
                   证据：{f.evidenceChunkIds.join("，")}
                 </div>
-              ) : null}
+              ) : <div className="text-xs text-muted-foreground">暂无证据引用</div>}
             </div>
           </div>
         ))}
@@ -241,7 +253,7 @@ function ReportView({ report }: { report: InspectionReport }) {
           <div className="border-t pt-2">
             {report.workOrders.map((o) => (
               <div key={o.deviceId} className="text-sm">
-                工单：{o.title}（{o.deviceId}，{o.status}）—— {o.action}
+                工单：{o.title}（{o.deviceId}，{orders[o.status]}）—— {o.action}
               </div>
             ))}
           </div>
@@ -344,7 +356,7 @@ export function RunsPage() {
   const report = record ? reportOf(record) : null;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 p-6">
+    <div className="mx-auto h-full w-full max-w-3xl space-y-4 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-6">
       <h1 className="text-xl font-semibold">巡检多智能体</h1>
 
       <Card>
@@ -392,7 +404,7 @@ export function RunsPage() {
             </span>
           </div>
           {events.length > 0 ? <Timeline events={events} /> : null}
-          {terminal && report ? <ReportView report={report} /> : null}
+          {terminal && report ? <ReportView report={report} requested={record.input.deviceIds} events={events} /> : null}
         </div>
       ) : null}
     </div>
