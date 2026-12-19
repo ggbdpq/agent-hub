@@ -19,3 +19,10 @@ export function pendingApproval(events: RunEvent[]) {
 export function isTerminal(status: string) {
   return ["completed", "failed", "cancelled", "partial"].includes(status);
 }
+
+export function isNextEvent(runId: string, lastSeq: number, event: RunEvent) {
+  if (event.runId !== runId || event.seq > lastSeq + 1) {
+    throw new Error("巡检事件不连续");
+  }
+  return event.seq === lastSeq + 1;
+}

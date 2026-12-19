@@ -16,24 +16,18 @@ import {
  * 强制——事件必须过 zod 才进渲染。SSE 支持 Last-Event-ID 断点续传（ADR-0008）。
  */
 
-/** 恢复锚点（CLAUDE.md 任务页同款约定）：localStorage 只存 id 与已收 seq，远端是事实源 */
+/** 保留旧锚点兼容性，丢失内存时忽略历史序号。 */
 const RESUME_KEY = "agent-hub-run";
 
-export interface RunResumeAnchor {
-  runId: string;
-  lastSeq: number;
+export function saveResumeAnchor(runId: string): void {
+  localStorage.setItem(RESUME_KEY, JSON.stringify({ runId }));
 }
 
-export function saveResumeAnchor(anchor: RunResumeAnchor): void {
-  localStorage.setItem(RESUME_KEY, JSON.stringify(anchor));
-}
-
-export function loadResumeAnchor(): RunResumeAnchor | null {
+export function loadResumeAnchor(): { runId: string } | null {
   try {
     const raw = localStorage.getItem(RESUME_KEY);
     if (!raw) return null;
-    const parsed = z.object({ runId: z.string(), lastSeq: z.number().int().nonnegative() }).parse(JSON.parse(raw));
-    return parsed;
+    return z.object({ runId: z.string().min(1) }).parse(JSON.parse(raw));
   } catch {
     localStorage.removeItem(RESUME_KEY);
     return null;
@@ -154,6 +148,7 @@ export function streamRunEvents(
       for (const frame of parser.push(decoder.flush())) handleFrame(frame);
       for (const frame of parser.flush()) handleFrame(frame);
     } finally {
+      void reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   })();

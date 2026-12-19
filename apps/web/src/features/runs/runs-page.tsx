@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { pendingApproval, isTerminal, isNextEvent } from "./run-state";
 import { ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,7 +25,7 @@ import {
  * - 创建：站点 + 设备 ID 列表（逗号分隔）+ 巡检目标；
  * - 时间线：按节点分组，默认只显示阶段与结论，工具调用折叠；
  * - 审批：approval.required 出现即显示审批条，决定经 POST 下发（结果只消费一次）；
- * - 刷新恢复：localStorage 存 runId + lastSeq，重连带 Last-Event-ID 续传（ADR-0008）。
+ * - 刷新后按 runId 全量重放，页内按 Last-Event-ID 续传（ADR-0008）。
  */
 
 /** 阶段级事件直接展示；工具级事件折叠（默认收起） */
@@ -38,7 +39,6 @@ const NODE_LABEL: Record<string, string> = {
 };
 const TOOL_EVENTS = new Set(["tool.called", "tool.result", "tool.denied", "tool.deduplicated"]);
 
-import { pendingApproval, isTerminal } from "./run-state";
 
 function ApprovalBar({ runId, approval }: {
   runId: string;
@@ -63,7 +63,11 @@ function ApprovalBar({ runId, approval }: {
     const probe = streamRunEvents(runId, {
       lastSeq: seq - 1,
       onEvent(event) {
-        if (event.seq !== seq || pendingApproval([event])?.approvalId !== approvalId) return;
+        if (event.runId !== runId || event.seq !== seq || pendingApproval([event])?.approvalId !== approvalId) {
+          probe.abort();
+          setPhase("unknown");
+          return;
+        }
         void getRun(runId).then((fresh) => {
           setPhase(isTerminal(fresh.status) ? "accepted" : "ready");
         }).catch(() => setPhase("unknown"));
@@ -123,8 +127,6 @@ function summarizeEvent(event: RunEvent): string | null {
       return "部分完成（子任务降级，见覆盖率）";
     case "plan.created":
       return `规划完成：${Array.isArray(event.payload.steps) ? event.payload.steps.length : "?"} 台设备`;
-    case "approval.required":
-      return "等待人工审批";
     case "approval.resolved":
       return event.payload.approved ? "审批通过" : "审批拒绝";
     default:
@@ -261,9 +263,11 @@ export function RunsPage() {
   const [starting, setStarting] = useState(false);
   const [runId, setRunId] = useState(() => loadResumeAnchor()?.runId);
   const [retry, setRetry] = useState(0);
-  const lastSeqRef = useRef(0);
+  // 只有本页已消费的事件可以作续传游标，刷新后从头重建。
+  const lastEvent = useRef<RunEvent | null>(null);
 
   const terminal = record !== null && isTerminal(record.status);
+  const started = events.findLast((e) => e.type === "run.started" || e.type === "run.resumed");
 
   useEffect(() => {
     if (!runId) return;
@@ -277,22 +281,23 @@ export function RunsPage() {
           const fresh = await getRun(id, signal);
           if (signal.aborted) return;
           setRecord(fresh);
-          if (isTerminal(fresh.status)) {
+          if (isTerminal(fresh.status) && lastEvent.current?.type === `run.${fresh.status}`) {
             clearResumeAnchor(id);
             setRunId(undefined);
             return;
           }
+          const cursor = lastEvent.current?.seq ?? 0;
           stream = streamRunEvents(id, {
-            lastSeq: lastSeqRef.current,
+            lastSeq: cursor,
             onEvent(event) {
-              if (signal.aborted) return;
-              lastSeqRef.current = Math.max(lastSeqRef.current, event.seq);
+              if (signal.aborted || !isNextEvent(id, lastEvent.current?.seq ?? 0, event)) return;
+              lastEvent.current = event;
               setEvents((prev) => [...prev, event]);
-              saveResumeAnchor({ runId: id, lastSeq: lastSeqRef.current });
             },
           });
           await stream.promise;
           if (signal.aborted) return;
+          if ((lastEvent.current?.seq ?? 0) === cursor) throw new Error("事件流未返回新进度");
         }
       } catch (err) {
         if (signal.aborted) return;
@@ -319,7 +324,7 @@ export function RunsPage() {
     setError(null);
     setStarting(true);
     setEvents([]);
-    lastSeqRef.current = 0;
+    lastEvent.current = null;
     try {
       const ids = deviceIds
         .split(/[,，\s]+/)
@@ -327,7 +332,7 @@ export function RunsPage() {
         .filter(Boolean);
       const created = await createRun({ site: site.trim(), deviceIds: ids, goal: goal.trim() || null });
       setRecord(created);
-      saveResumeAnchor({ runId: created.runId, lastSeq: 0 });
+      saveResumeAnchor(created.runId);
       setRunId(created.runId);
     } catch (err) {
       setError(String((err as Error).message ?? err));
@@ -381,9 +386,9 @@ export function RunsPage() {
       {record ? (
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-sm">
-            <Badge variant="outline">{record.status}</Badge>
+            <Badge variant="outline">{terminal ? record.status : approval ? "等待审批" : started ? "巡检中" : "排队中"}</Badge>
             <span className="font-mono text-xs text-muted-foreground">
-              run {record.runId.slice(0, 8)} · attempt {record.attempt}
+              run {record.runId.slice(0, 8)} · 第 {started?.attempt ?? record.attempt} 次执行
             </span>
           </div>
           {events.length > 0 ? <Timeline events={events} /> : null}
