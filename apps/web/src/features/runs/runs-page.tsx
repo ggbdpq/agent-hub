@@ -199,7 +199,7 @@ function NodeSection({ node, events }: { node: string; events: RunEvent[] }) {
             <ul className="mt-1 space-y-0.5 font-mono text-xs text-muted-foreground">
               {toolEvents.map((e) => (
                 <li key={`tool-${e.seq}`}>
-                  #{e.seq} {e.type} {JSON.stringify(e.payload).slice(0, 120)}
+                  #{e.seq} {e.type} {JSON.stringify(e.payload)}
                 </li>
               ))}
             </ul>

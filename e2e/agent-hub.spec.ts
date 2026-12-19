@@ -104,6 +104,12 @@ test("巡检页：发起巡检 → 审批 → 报告完成（创建到终态全�
   await expect(page.getByText("巡检报告")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/审批通过/).first()).toBeVisible();
   await expect(page.getByText(/覆盖率 100%/)).toBeVisible();
+  const reporter = page.locator("section").filter({ hasText: "报告与审批" });
+  await reporter.getByRole("button", { name: /展开工具调用/ }).click();
+  const dispatch = reporter.locator("li").filter({ hasText: /tool\.called.*dispatch_drone/ });
+  await expect(dispatch).toContainText("approval_id");
+  const call = JSON.parse((await dispatch.innerText()).split("tool.called ")[1]);
+  await expect(page.getByText(/无人机派工已模拟执行/)).toContainText(call.args.approval_id);
 });
 
 test("巡检页：审批中断 → 刷新页面重建时间线和审批条 → 批准 → 报告", async ({ page }) => {
