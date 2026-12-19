@@ -360,10 +360,10 @@ export function RunsPage() {
       <h1 className="text-xl font-semibold">巡检多智能体</h1>
 
       <Card>
-        <CardContent className="flex flex-wrap items-end gap-3 pt-6">
+        <CardContent className="grid gap-3 sm:flex sm:flex-wrap sm:items-end sm:pt-6">
           <label className="flex flex-col gap-1 text-sm">
             站点
-            <Input value={site} onChange={(e) => setSite(e.target.value)} className="w-36" />
+            <Input value={site} onChange={(e) => setSite(e.target.value)} className="sm:w-36" />
           </label>
           <label className="flex flex-1 flex-col gap-1 text-sm">
             设备 ID（逗号分隔）

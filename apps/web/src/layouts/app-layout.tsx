@@ -14,12 +14,12 @@ const NAV_ITEMS = [
 export function AppLayout() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
-      <header className="flex h-14 shrink-0 items-center gap-6 border-b px-5">
-        <div className="flex items-center gap-2 text-base font-semibold">
+      <header className="flex h-14 shrink-0 items-center gap-6 border-b px-2 sm:px-5">
+        <div className="hidden items-center gap-2 text-base font-semibold sm:flex">
           <Flower2 className="size-5 text-flora-primary" />
           花语智能体
         </div>
-        <nav className="flex items-center gap-1">
+        <nav className="flex w-full items-center justify-between gap-1 sm:w-auto">
           {NAV_ITEMS.map(({ to, title, icon: Icon, end }) => (
             <NavLink
               key={to}
@@ -27,7 +27,7 @@ export function AppLayout() {
               end={end}
               className={({ isActive }) =>
                 cn(
-                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors",
+                  "flex items-center gap-1 rounded-md px-1 py-2 text-xs whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 sm:text-sm",
                   isActive
                     ? "bg-accent font-medium text-accent-foreground"
                     : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",

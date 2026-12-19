@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { reconcileOrders } from "./payment";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,6 +39,7 @@ interface CashierState {
 }
 
 export function OrdersPage() {
+  const returnRow = useRef<HTMLElement | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [cashier, setCashier] = useState<CashierState | null>(null);
 
@@ -118,15 +119,15 @@ export function OrdersPage() {
             </p>
           )}
           {orders.map((order) => (
-            <div key={order.orderId} className="flex items-center gap-3 rounded-lg border p-3">
-              <div className="min-w-0 flex-1">
+            <div key={order.orderId} tabIndex={-1} className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+              <div className="min-w-0 basis-full sm:flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-sm font-medium">{order.flowerName}</span>
                   <Badge variant={STATUS_META[order.status].tone}>
                     {STATUS_META[order.status].label}
                   </Badge>
                 </div>
-                <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span>{CHANNEL_LABEL[order.channel]}</span>
                   <span>·</span>
                   <span className="font-mono">单号 {order.orderNo}</span>
@@ -140,7 +141,10 @@ export function OrdersPage() {
               </div>
               <span className="text-sm font-semibold">¥{(order.amountFen / 100).toFixed(2)}</span>
               {(order.status === "created" || order.status === "paying") && (
-                <Button size="sm" onClick={() => void openPayDialog(order)}>
+                <Button size="sm" onClick={(event) => {
+                    returnRow.current = event.currentTarget.parentElement;
+                    void openPayDialog(order);
+                  }}>
                   {order.status === "paying" ? "继续支付" : "去支付"}
                 </Button>
               )}
@@ -151,7 +155,14 @@ export function OrdersPage() {
 
       {/* 模拟收银台 */}
       <Dialog open={!!order} onOpenChange={(open) => !open && setCashier(null)}>
-        <DialogContent>
+        <DialogContent
+          className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere]"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const row = returnRow.current;
+            (row?.querySelector("button") ?? row)?.focus();
+          }}
+        >
           {cashier && order && (
             <>
               <DialogHeader>

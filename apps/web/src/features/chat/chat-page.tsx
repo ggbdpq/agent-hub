@@ -219,18 +219,20 @@ export function ChatPage() {
             value={input}
             placeholder={busy ? "花语顾问思考中…" : "说说你的用花场景，例如「送闺蜜生日花束」"}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submit(input)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit(input);
+            }}
             disabled={busy}
           />
           {busy ? (
             <Button variant="destructive" size="icon" onClick={() => {
               abort();
               requestAnimationFrame(() => inputRef.current?.focus());
-            }} title="停止生成">
+            }} aria-label="停止生成" title="停止生成">
               <Square className="size-4" />
             </Button>
           ) : (
-            <Button size="icon" onClick={() => submit(input)} disabled={!input.trim()} title="发送">
+            <Button size="icon" onClick={() => submit(input)} disabled={!input.trim()} aria-label="发送" title="发送">
               <Send className="size-4" />
             </Button>
           )}

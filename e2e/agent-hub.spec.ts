@@ -187,3 +187,18 @@ test("A 的通知迟到不改写 B，已支付后列表刷新失败仍可查询"
   await expect(row(b.orderNo)).toContainText("已支付");
   await expect(row(b.orderNo).getByRole("button")).toHaveCount(0);
 });
+
+test("中文输入法确认候选不提交，正式回车只发一次", async ({ page }) => {
+  await page.goto("/");
+  const input = page.getByRole("textbox");
+  let posts = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/agent/chat")) posts++;
+  });
+  await input.fill("日常自用来点花");
+  await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(input).toHaveValue("日常自用来点花");
+  await input.press("Enter");
+  await expect(page.getByText("本周自用鲜花组合")).toBeVisible();
+  expect(posts).toBe(1);
+});
