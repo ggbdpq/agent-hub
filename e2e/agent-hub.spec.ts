@@ -128,3 +128,25 @@ test("巡检页：审批拒绝 → 不派工，报告说明拒绝原因", async 
   await expect(page.getByText("巡检报告")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/审批拒绝/).first()).toBeVisible();
 });
+
+test("巡检恢复暂时不可达时保留审批，重连不新建", async ({ page }) => {
+  await page.goto("/runs");
+  let creates = 0;
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/runs") && req.method() === "POST") creates++;
+  });
+  const start = page.getByRole("button", { name: "发起巡检" });
+  const reject = page.getByRole("button", { name: "拒绝", exact: true });
+  await start.click();
+  await expect(reject).toBeVisible({ timeout: 20_000 });
+  const details = /\/api\/runs\/[^/]+$/;
+  await page.route(details, (route) => route.fulfill({ status: 503 }));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "重新连接巡检" })).toBeVisible();
+  await expect(start).toBeDisabled();
+  await page.unroute(details);
+  await page.getByRole("button", { name: "重新连接巡检" }).click();
+  await reject.click();
+  await expect(page.getByText("巡检报告")).toBeVisible();
+  expect(creates).toBe(1);
+});

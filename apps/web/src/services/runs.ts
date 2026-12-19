@@ -40,8 +40,8 @@ export function loadResumeAnchor(): RunResumeAnchor | null {
   }
 }
 
-export function clearResumeAnchor(): void {
-  localStorage.removeItem(RESUME_KEY);
+export function clearResumeAnchor(runId: string): void {
+  if (loadResumeAnchor()?.runId === runId) localStorage.removeItem(RESUME_KEY);
 }
 
 export type CreateRunBody = {
@@ -77,8 +77,8 @@ export async function createRun(body: CreateRunBody): Promise<z.infer<typeof Run
   return parsed.data;
 }
 
-export async function getRun(runId: string): Promise<z.infer<typeof RunRecord>> {
-  return request({ url: `/runs/${encodeURIComponent(runId)}`, schema: RunRecord });
+export async function getRun(runId: string, signal?: AbortSignal): Promise<z.infer<typeof RunRecord>> {
+  return request({ url: `/runs/${encodeURIComponent(runId)}`, schema: RunRecord, signal });
 }
 
 export function reportOf(record: z.infer<typeof RunRecord>): z.infer<typeof InspectionReport> | null {

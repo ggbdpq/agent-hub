@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -258,71 +259,61 @@ export function RunsPage() {
   const approval = pendingApproval(events);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const streamRef = useRef<StreamHandle | null>(null);
+  const [runId, setRunId] = useState(() => loadResumeAnchor()?.runId);
+  const [retry, setRetry] = useState(0);
   const lastSeqRef = useRef(0);
 
   const terminal = record !== null && isTerminal(record.status);
 
-  const ingest = useCallback((event: RunEvent) => {
-    lastSeqRef.current = Math.max(lastSeqRef.current, event.seq);
-    setEvents((prev) => [...prev, event]);
-  }, []);
-
-  /** 订阅事件流；终态后拉详情取报告并清理恢复锚点 */
-  const follow = useCallback((runId: string, lastSeq: number) => {
-    streamRef.current?.abort();
-    const handle = streamRunEvents(runId, {
-      lastSeq,
-      onEvent: (event) => {
-        ingest(event);
-        saveResumeAnchor({ runId, lastSeq: lastSeqRef.current });
-      },
-    });
-    streamRef.current = handle;
-    void handle.promise
-      .then(async () => {
-        const fresh = await getRun(runId);
-        setRecord(fresh);
-        if (isTerminal(fresh.status)) {
-          clearResumeAnchor();
-        } else {
-          // 服务端提前断流（罕见）：以最后 seq 重连续传
-          follow(runId, lastSeqRef.current);
-        }
-      })
-      .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") {
-          setError(String((err as Error).message ?? err));
-        }
-      });
-  }, [ingest]);
-
-  /** 刷新恢复：localStorage 有锚点则拉详情 + Last-Event-ID 续传 */
   useEffect(() => {
-    const anchor = loadResumeAnchor();
-    if (!anchor) return;
-    let cancelled = false;
-    lastSeqRef.current = anchor.lastSeq;
-    void getRun(anchor.runId)
-      .then((fresh) => {
-        if (cancelled) return;
-        setRecord(fresh);
-        if (isTerminal(fresh.status)) {
-          clearResumeAnchor();
-        } else {
-          // 刷新后内存丢失：从 0 重放全量事件重建时间线与未决审批条（事件幂等、
-          // 渲染幂等）；Last-Event-ID 续传用于页内断线重连（lastSeqRef 仍在）
-          follow(anchor.runId, 0);
-        }
-      })
-      .catch(() => clearResumeAnchor());
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!runId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let stream: StreamHandle | undefined;
 
-  useEffect(() => () => streamRef.current?.abort(), []);
+    async function follow(id: string) {
+      try {
+        for (;;) {
+          const fresh = await getRun(id, signal);
+          if (signal.aborted) return;
+          setRecord(fresh);
+          if (isTerminal(fresh.status)) {
+            clearResumeAnchor(id);
+            setRunId(undefined);
+            return;
+          }
+          stream = streamRunEvents(id, {
+            lastSeq: lastSeqRef.current,
+            onEvent(event) {
+              if (signal.aborted) return;
+              lastSeqRef.current = Math.max(lastSeqRef.current, event.seq);
+              setEvents((prev) => [...prev, event]);
+              saveResumeAnchor({ runId: id, lastSeq: lastSeqRef.current });
+            },
+          });
+          await stream.promise;
+          if (signal.aborted) return;
+        }
+      } catch (err) {
+        if (signal.aborted) return;
+        if (err instanceof ApiError && err.status === 404) {
+          clearResumeAnchor(id);
+          setRunId(undefined);
+          setRecord(null);
+          setError("原巡检不存在，可重新发起。");
+        } else {
+          setError("巡检连接中断，已保留原任务。");
+        }
+      }
+    }
+
+    const timer = window.setTimeout(() => void follow(runId), 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      stream?.abort();
+    };
+  }, [runId, retry]);
 
   const start = useCallback(async () => {
     setError(null);
@@ -337,13 +328,13 @@ export function RunsPage() {
       const created = await createRun({ site: site.trim(), deviceIds: ids, goal: goal.trim() || null });
       setRecord(created);
       saveResumeAnchor({ runId: created.runId, lastSeq: 0 });
-      follow(created.runId, 0);
+      setRunId(created.runId);
     } catch (err) {
       setError(String((err as Error).message ?? err));
     } finally {
       setStarting(false);
     }
-  }, [site, deviceIds, goal, follow]);
+  }, [site, deviceIds, goal]);
 
   const report = record ? reportOf(record) : null;
 
@@ -365,14 +356,22 @@ export function RunsPage() {
             巡检目标
             <Input value={goal} onChange={(e) => setGoal(e.target.value)} />
           </label>
-          <Button onClick={() => void start()} disabled={starting || (!!record && !terminal)}>
+          <Button onClick={() => void start()} disabled={starting || !!runId}>
             {starting ? "创建中…" : "发起巡检"}
           </Button>
         </CardContent>
       </Card>
 
       {error ? (
-        <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>
+        <div role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+          {error}
+          {runId && (
+            <Button size="sm" variant="outline" onClick={() => {
+              setError(null);
+              setRetry((n) => n + 1);
+            }}>重新连接巡检</Button>
+          )}
+        </div>
       ) : null}
 
       {record && !terminal && approval ? (
