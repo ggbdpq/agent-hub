@@ -296,7 +296,10 @@ def create_app(
         """创建巡检 run；Idempotency-Key 头相同则由 RunStore 返回同一 run（幂等重放）。"""
         state = request.app.state.runs
         idem = request.headers.get("Idempotency-Key")
-        record = state.store.create_run("inspection", body.model_dump(by_alias=True), idempotency_key=idem)
+        # 同一设备只有一个巡检目标，保留首次出现顺序，避免重复派发。
+        targets = body.model_dump(by_alias=True)
+        targets["deviceIds"] = list(dict.fromkeys(body.device_ids))
+        record = state.store.create_run("inspection", targets, idempotency_key=idem)
         return record.model_dump(mode="json", by_alias=True)
 
     @app.get("/api/runs/{run_id}")

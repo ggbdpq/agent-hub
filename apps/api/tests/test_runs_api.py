@@ -185,3 +185,13 @@ def test_approval_receipt_is_scoped_to_run(tmp_path) -> None:
         assert client.post(wrong, json={"approved": True}).status_code == 404
         assert client.head(wrong).status_code == 404
         assert client.head(f"/api/runs/{a}/approvals/{a}:approval:1").status_code == 204
+
+
+def test_run_targets_each_requested_device_once_in_first_seen_order(tmp_path) -> None:
+    with _build_client(tmp_path, worker_count=0) as client:
+        body = REQUEST.model_dump(by_alias=True)
+        body["deviceIds"] = ["INV-005", "INV-001", "INV-005", "INV-002", "INV-001"]
+        run = client.post("/api/runs", json=body).json()
+        persisted = client.get(f"/api/runs/{run['runId']}").json()
+        assert run["input"] == persisted["input"]
+        assert persisted["input"]["deviceIds"] == ["INV-005", "INV-001", "INV-002"]
