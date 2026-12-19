@@ -135,8 +135,8 @@ export function OrdersPage() {
               className="flex flex-wrap items-center gap-3 rounded-lg border p-3"
             >
               <div className="min-w-0 basis-full sm:flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-sm font-medium">{order.flowerName}</span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-sm font-medium [overflow-wrap:anywhere]">{order.flowerName}</span>
                   <Badge variant={STATUS_META[order.status].tone}>
                     {STATUS_META[order.status].label}
                   </Badge>

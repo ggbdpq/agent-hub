@@ -14,6 +14,12 @@ test("对话页：提问后收到流式分段并渲染 A2UI 卡片", async ({ pa
   await expect(page.getByText(/思考过程 · 第 \d+ 段/).first()).toBeVisible();
   // card 事件 → A2UI 推荐卡（gift 场景确定性剧本）
   await expect(page.getByText("送礼首选：轻奢礼盒")).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const name of ["香槟乌梅礼盒", "永生花圆舞曲"]) {
+    const label = page.getByText(name, { exact: true });
+    await expect(label).toBeVisible();
+    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
   // token 事件 → 正文打字机段落
   await expect(page.getByText(/送礼场景我推荐礼盒款/)).toBeVisible();
 });

@@ -99,13 +99,13 @@ export function FlowerRecommendCard({ payload, onOpenEvidence, evidenceLabel, on
               {item.emoji}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-medium">{item.name}</span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-sm font-medium [overflow-wrap:anywhere]">{item.name}</span>
                 <Badge variant="outline" className="shrink-0 text-xs">
                   {TYPE_LABEL[item.typeLabel] ?? item.typeLabel}
                 </Badge>
               </div>
-              <div className="mt-1 flex items-baseline gap-2">
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
                 <span className="text-sm font-semibold" style={{ color: "var(--flora-primary)" }}>
                   {formatPrice(item.priceFen)}
                 </span>
