@@ -104,3 +104,12 @@ def test_same_submission_returns_original_order_and_rejects_changed_item(client)
     for change in ({"amountFen": 12801}, {"flowerName": "另一款"}, {"channel": "alipay"}):
         assert client.post("/api/orders", json=item | change, headers=headers).status_code == 409
     assert client.post("/api/orders", json=item).json()["orderId"] != first["orderId"]
+
+
+def test_list_orders_newest_first_even_after_opening_old_cashier(client):
+    first = _make_order(client)
+    second = _make_order(client)
+    client.post(f"/api/orders/{first}/cashier")
+    recent = client.get("/api/orders").json()[:2]
+    assert [row["orderId"] for row in recent] == [second, first]
+    assert [row["status"] for row in recent] == ["created", "paying"]

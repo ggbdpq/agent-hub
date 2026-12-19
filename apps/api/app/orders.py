@@ -116,4 +116,5 @@ def handle_payment_notify(order_id: str, channel: PaymentChannel, sign: str) -> 
 
 
 def list_orders() -> list[Order]:
-    return list(_ORDERS.values())
+    # 按创建顺序倒排，打开历史收银台不改变位置。
+    return list(reversed(_ORDERS.values()))
