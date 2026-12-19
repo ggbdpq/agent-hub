@@ -2,7 +2,7 @@ import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Link2, ShoppingBag } from "lucide-react";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import type { EvidenceRef, FlowerCardPayload, FlowerItem } from "@shared/index";
 
 /**
@@ -43,7 +43,27 @@ interface Props {
   payload: FlowerCardPayload;
   onOpenEvidence: (evidenceId: string) => void;
   evidenceLabel?: (ref: EvidenceRef) => string;
-  onOrder?: (item: FlowerItem) => void;
+  onOrder?: (item: FlowerItem) => Promise<void>;
+}
+
+function OrderButton({ submit }: { submit: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="gap-1"
+      disabled={pending}
+      onClick={(event) => {
+        if (event.detail > 1) return;
+        setPending(true);
+        void submit().finally(() => setPending(false));
+      }}
+    >
+      <ShoppingBag className="size-3.5" />
+      {pending ? "下单中…" : "下单"}
+    </Button>
+  );
 }
 
 export function FlowerRecommendCard({ payload, onOpenEvidence, evidenceLabel, onOrder }: Props) {
@@ -92,12 +112,7 @@ export function FlowerRecommendCard({ payload, onOpenEvidence, evidenceLabel, on
                 <span className="text-xs text-muted-foreground">{priceTier(item.priceFen)}</span>
               </div>
             </div>
-            {onOrder && (
-              <Button size="sm" variant="outline" className="gap-1" onClick={() => onOrder(item)}>
-                <ShoppingBag className="size-3.5" />
-                下单
-              </Button>
-            )}
+            {onOrder && <OrderButton submit={() => onOrder(item)} />}
           </div>
         ))}
 

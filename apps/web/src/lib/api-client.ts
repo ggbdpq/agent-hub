@@ -31,6 +31,7 @@ interface RequestOptions<T> {
   /** Zod Schema：响应运行时校验 */
   schema?: z.ZodType<T>;
   signal?: AbortSignal;
+  idempotencyKey?: string;
 }
 
 export async function request<T>(options: RequestOptions<T>): Promise<T> {
@@ -46,7 +47,10 @@ export async function request<T>(options: RequestOptions<T>): Promise<T> {
   try {
     res = await fetch(uri, {
       method,
-      headers: data !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers: {
+        ...(data !== undefined && { "Content-Type": "application/json" }),
+        ...(options.idempotencyKey && { "Idempotency-Key": options.idempotencyKey }),
+      },
       body: data !== undefined ? JSON.stringify(data) : undefined,
       signal,
     });

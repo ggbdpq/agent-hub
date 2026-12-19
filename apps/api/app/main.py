@@ -245,9 +245,14 @@ def create_app(
         return task
 
     @app.post("/api/orders", response_model=Order)
-    async def create_order(body: OrderRequest) -> Order:
+    async def create_order(body: OrderRequest, request: Request) -> Order:
         """下单：从推荐卡片 CTA 进入。金额以分为单位。"""
-        return orders.create_order(body.flowerName, body.amountFen, body.channel)
+        try:
+            return orders.create_order(
+                body.flowerName, body.amountFen, body.channel, request.headers.get("Idempotency-Key")
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.post("/api/orders/{order_id}/cashier", response_model=Order)
     async def open_cashier(order_id: str) -> Order:

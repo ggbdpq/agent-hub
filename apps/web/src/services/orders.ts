@@ -6,9 +6,9 @@ import { Order } from "@shared/index";
 
 export function createOrder(
   body: { flowerName: string; amountFen: number; channel: "wechat" | "alipay" },
-  signal?: AbortSignal,
+  idempotencyKey: string,
 ) {
-  return request({ url: "/orders", method: "POST", data: body, schema: Order, signal });
+  return request({ url: "/orders", method: "POST", data: body, schema: Order, idempotencyKey });
 }
 
 export function openCashier(orderId: string, signal?: AbortSignal) {

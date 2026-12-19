@@ -93,3 +93,14 @@ def test_notify_unknown_order(client):
         json={"orderId": "nonexistent", "channel": "wechat", "sign": "x"},
     )
     assert response.status_code == 409
+
+
+def test_same_submission_returns_original_order_and_rejects_changed_item(client):
+    item = {"flowerName": "香槟乌梅礼盒", "amountFen": 12800, "channel": "wechat"}
+    headers = {"Idempotency-Key": "same-submission"}
+    first = client.post("/api/orders", json=item, headers=headers).json()
+    again = client.post("/api/orders", json=item, headers=headers)
+    assert again.json() == first
+    for change in ({"amountFen": 12801}, {"flowerName": "另一款"}, {"channel": "alipay"}):
+        assert client.post("/api/orders", json=item | change, headers=headers).status_code == 409
+    assert client.post("/api/orders", json=item).json()["orderId"] != first["orderId"]

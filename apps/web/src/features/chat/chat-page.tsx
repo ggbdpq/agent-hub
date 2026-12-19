@@ -8,6 +8,7 @@ import { useChatStore } from "@/stores/chat";
 import { createOrder } from "@/services/orders";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Send, Square } from "lucide-react";
+import type { FlowerItem } from "@shared/index";
 import type { ChatMessage, Segment } from "@/stores/chat";
 
 /**
@@ -52,7 +53,7 @@ function SegmentView({
 }: {
   segment: Segment;
   onOpenEvidence: (id: string) => void;
-  onOrder: (item: { name: string; priceFen: number }) => void;
+  onOrder: (item: FlowerItem) => Promise<void>;
 }) {
   switch (segment.kind) {
     case "thought":
@@ -82,7 +83,7 @@ const MessageRow = memo(function MessageRow({
   message: ChatMessage;
   loading: boolean;
   onOpenEvidence: (messageId: string, id: string) => void;
-  onOrder: (item: { name: string; priceFen: number }) => void;
+  onOrder: (item: FlowerItem) => Promise<void>;
 }) {
   if (message.role === "user") {
     return (
@@ -140,6 +141,9 @@ function ConnectedEvidenceDrawer() {
   );
 }
 
+// 商品对象随回答保留，切换页面后仍可重试同一次下单。
+const submissions = new WeakMap<FlowerItem, string>();
+
 export function ChatPage() {
   const messages = useChatStore((s) => s.messages);
   const busy = useChatStore((s) => s.phase === "thinking" || s.phase === "answering");
@@ -162,14 +166,21 @@ export function ChatPage() {
     void sendMessage(trimmed);
   };
 
-  const handleOrder = useCallback((item: { name: string; priceFen: number }) => {
-    void createOrder({ flowerName: item.name, amountFen: item.priceFen, channel: "wechat" })
-      .then((order) =>
-        toast.success(`已创建订单 ${order.orderNo}`, {
-          description: "到「订单支付」页完成模拟支付",
-        }),
-      )
-      .catch((error: Error) => toast.error(error.message));
+  const handleOrder = useCallback(async (item: FlowerItem) => {
+    const key = submissions.get(item) ?? crypto.randomUUID();
+    submissions.set(item, key);
+    try {
+      const order = await createOrder(
+        { flowerName: item.name, amountFen: item.priceFen, channel: "wechat" },
+        key,
+      );
+      submissions.delete(item);
+      toast.success(`已创建订单 ${order.orderNo}`, {
+        description: "到「订单支付」页完成模拟支付",
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
   }, []);
 
   return (

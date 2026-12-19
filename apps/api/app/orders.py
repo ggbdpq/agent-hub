@@ -19,6 +19,7 @@ from app.schemas import Order, OrderStatus, PaymentChannel
 _PAY_SECRET = os.environ.get("AGENT_HUB_PAY_SECRET", "sandbox-secret-do-not-use-in-prod")
 
 _ORDERS: dict[str, Order] = {}
+_SUBMISSIONS: dict[str, Order] = {}
 
 # 业务单号：DD(订单)+日期+每日序号，每日从 001 递增
 _SEQ_DATE = ""
@@ -48,7 +49,13 @@ def expected_sign(order_id: str, channel: str) -> str:
     return _sign(order_id, channel)
 
 
-def create_order(flower_name: str, amount_fen: int, channel: PaymentChannel) -> Order:
+def create_order(
+    flower_name: str, amount_fen: int, channel: PaymentChannel, key: str | None = None
+) -> Order:
+    if key and (existing := _SUBMISSIONS.get(key)):
+        if (existing.flowerName, existing.amountFen, existing.channel) != (flower_name, amount_fen, channel):
+            raise ValueError("同一次下单的商品、金额或渠道不一致")
+        return existing
     order = Order(
         orderId=uuid.uuid4().hex[:12],
         orderNo=_next_order_no(),
@@ -58,6 +65,8 @@ def create_order(flower_name: str, amount_fen: int, channel: PaymentChannel) -> 
         status=OrderStatus.CREATED,
     )
     _ORDERS[order.orderId] = order
+    if key:
+        _SUBMISSIONS[key] = order
     return order
 
 
