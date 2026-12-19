@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { queryMode } from "./query-mode";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -19,12 +20,6 @@ import { toast } from "sonner";
 
 const POLL_INTERVAL_MS = 3_000;
 const TASK_ID_KEY = "agent-hub:care-plan-task-id";
-const TERMINAL_STATUSES = new Set<TaskSnapshot["status"]>([
-  "completed",
-  "failed",
-  "cancelled",
-  "archived",
-]);
 
 const PAGE_STATUS_META = {
   waiting: { label: "排队中", tone: "secondary" as const },
@@ -38,9 +33,10 @@ export function TasksPage() {
   const [task, setTask] = useState<TaskSnapshot | null>(null);
   const [savedId] = useState(() => localStorage.getItem(TASK_ID_KEY));
   const [restoring, setRestoring] = useState(Boolean(savedId));
-  const [pollFailed, setPollFailed] = useState(false);
+  const [pollError, setPollError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const polling = !pollFailed && task !== null && !TERMINAL_STATUSES.has(task.status);
+  const mode = queryMode(task?.status, restoring, pollError);
+  const polling = mode === "polling";
 
   // 每次只安排下一次查询，任务变化或卸载时丢弃旧响应。
   useEffect(() => {
@@ -55,13 +51,13 @@ export function TasksPage() {
           if (!signal.aborted) setTask(snapshot);
         } catch (error) {
           if (signal.aborted) return;
-        if (error instanceof ApiError && error.status === 404) {
-          if (localStorage.getItem(TASK_ID_KEY) === taskId) localStorage.removeItem(TASK_ID_KEY);
-          setTask(null);
-          return;
-        }
-          toast.error(error instanceof Error ? error.message : String(error));
-          setPollFailed(true);
+          if (error instanceof ApiError && error.status === 404) {
+            if (localStorage.getItem(TASK_ID_KEY) === taskId) localStorage.removeItem(TASK_ID_KEY);
+            setTask(null);
+            toast.error("找不到原任务，可重新创建。");
+            return;
+          }
+          setPollError(error instanceof Error ? error.message : "网络异常");
         } finally {
           if (!signal.aborted) setRestoring(false);
         }
@@ -75,7 +71,7 @@ export function TasksPage() {
   }, [task, savedId, polling, restoring]);
 
   const updateTask = (snapshot: TaskSnapshot) => {
-    setPollFailed(false);
+    setPollError(null);
     setTask(snapshot);
     localStorage.setItem(TASK_ID_KEY, snapshot.taskId);
   };
@@ -117,7 +113,7 @@ export function TasksPage() {
   const meta = pageStatus ? PAGE_STATUS_META[pageStatus] : null;
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4 overflow-y-auto p-5">
+    <div className="mx-auto h-full w-full max-w-2xl space-y-4 overflow-y-auto p-5">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">养护方案生成</CardTitle>
@@ -128,7 +124,7 @@ export function TasksPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center gap-2">
-            <Button onClick={() => void handleCreate()} disabled={busy || restoring || polling}>
+            <Button onClick={() => void handleCreate()} disabled={busy || mode !== "idle"}>
               {polling ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
@@ -148,7 +144,17 @@ export function TasksPage() {
             )}
           </div>
 
-          {restoring && (
+          {pollError && (
+            <div role="alert" className="space-y-2 rounded-lg border p-3 text-sm">
+              <p>查询已暂停（{pollError}）。{task ? "下方为上次确认的进度。" : "已保留原任务。"}</p>
+              <Button variant="outline" onClick={() => {
+                setPollError(null);
+                setRestoring(true);
+              }}>重新查询原任务</Button>
+            </div>
+          )}
+
+          {restoring && !task && (
             <Boneyard name="care-plan-card" loading>
               <div className="rounded-lg border p-4" style={{ minHeight: 240 }}>
                 <p className="text-sm text-muted-foreground">正在恢复任务状态…</p>
@@ -164,7 +170,7 @@ export function TasksPage() {
               </div>
               {["queued", "running"].includes(task.status) && <Progress value={task.progress} />}
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                {task.status === "running" && <Loader2 className="size-3.5 animate-spin" />}
+                {polling && task.status === "running" && <Loader2 className="size-3.5 animate-spin" />}
                 {task.status === "completed" && (
                   <CheckCircle2 className="size-4 text-emerald-600" />
                 )}
