@@ -1,4 +1,4 @@
-// 三个场景的离线剧本：关键词路由与文案和旧 agent.py 逐字一致，保证现有 3 条 E2E 不改即绿。
+// 三个场景的离线剧本，优先识别明确用途。
 // floraPolicy 按"本轮已成功的工具"决定下一步（search_evidence → search_catalog → present → 作答），
 // 不按调用次数出队——多轮、错误重试、中止都能确定性复现。
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
@@ -6,8 +6,10 @@ import { toolsDoneThisTurn, type Policy } from "./scripted-model.ts";
 import type { Scene } from "./data.ts";
 
 export function detectScene(text: string): Scene {
-  if (/[送礼]|生日|表白|纪念/.test(text)) return "gift";
-  if (/探望|慰问|看病|安慰/.test(text)) return "comfort";
+  const intent = text.replace(/不(?:是|想|要)?(?:自用|自己用|探望|慰问|送礼)/g, "");
+  if (/探望|慰问|看病|安慰/.test(intent)) return "comfort";
+  if (/自用|自己用|给自己|送自己/.test(intent)) return "daily";
+  if (/送|礼物|礼盒|生日|表白|纪念/.test(intent)) return "gift";
   return "daily";
 }
 

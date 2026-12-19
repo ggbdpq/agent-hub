@@ -138,3 +138,18 @@ test("中止：第一个事件后 abort → 最后一个事件是 error{aborted}
   assert.equal(last?.type, "error");
   assert.ok(last && last.type === "error" && last.code === "aborted");
 });
+
+
+test("送花动作不覆盖探望和自用意图，按每轮实际场景选商品", async () => {
+  const agent = buildAgent({ model: new ScriptedChatModel(floraPolicy) });
+  for (const [question, scene, expected] of [
+    ["妈妈生日送什么花", "gift", SCENES[1]],
+    ["去医院探望长辈送什么花", "comfort", SCENES[2]],
+    ["不要礼盒，我自己用", "daily", SCENES[0]],
+    ["不是自用，要送给同学", "gift", SCENES[1]],
+  ] as const) {
+    const card = cardOf(await collect(agent, question, "scene-switch"));
+    assert.equal(card?.scene, scene, question);
+    assert.deepEqual(card.items.map((item) => item.id), expected.skus);
+  }
+});
