@@ -115,7 +115,7 @@ test("当前回答未收到 done 就 EOF：保留部分回复并明确显示截�
   await current;
   const state = useChatStore.getState();
   assert.equal(state.phase, "error");
-  assert.equal(state.messages.at(-1)?.error, "响应流提前结束，未收到完成事件");
+  assert.equal(state.messages.at(-1)?.error, "连接中断，回答可能不完整（未收到完成事件）");
   assert.deepEqual(state.messages.at(-1)?.segments, [{ kind: "token", text: "部分回复" }]);
 });
 
@@ -131,4 +131,47 @@ test("仅末段收到结束帧时，前面的思考段也已结束", async (t) =
   await current;
   const segments = useChatStore.getState().messages.at(-1)?.segments;
   assert.deepEqual(segments?.map((s) => s.kind === "thought" && s.final), [true, true]);
+});
+
+test("停止后保留正文并收起思考，旧流后到的错误不能覆盖新回答", async (t) => {
+  const streams = controlledHttp(t);
+  const old = useChatStore.getState().sendMessage("原问题");
+  await setImmediate();
+  emit(streams[0], { type: "thought", seq: 1, text: "检查", final: false });
+  emit(streams[0], { type: "token", text: "已有正文" });
+  await setImmediate();
+  useChatStore.getState().abort();
+  const stopped = useChatStore.getState().messages[1];
+  assert.equal(stopped.stopped, true);
+  assert.deepEqual(stopped.segments, [
+    { kind: "thought", seq: 1, text: "检查", final: true },
+    { kind: "token", text: "已有正文" },
+  ]);
+  const next = useChatStore.getState().sendMessage("追问");
+  await setImmediate();
+  emit(streams[0], { type: "error", code: "server", message: "旧消息" });
+  streams[0].close();
+  await old;
+  emit(streams[1], { type: "done", replyId: "next" });
+  await next;
+  assert.equal(useChatStore.getState().messages[1], stopped);
+  assert.equal(useChatStore.getState().phase, "done");
+});
+
+test("断流、服务端错误和正常 done 均结束尚未收尾的思考", async (t) => {
+  const streams = controlledHttp(t);
+  for (const type of ["eof", "error", "done"]) {
+    const reply = useChatStore.getState().sendMessage(type);
+    await setImmediate();
+    const stream = streams.at(-1)!;
+    emit(stream, { type: "thought", seq: 1, text: "检查", final: false });
+    if (type === "done") emit(stream, { type, replyId: "ok" });
+    if (type === "error") emit(stream, { type, code: "server", message: "服务不可用" });
+    stream.close();
+    await reply;
+    const msg = useChatStore.getState().messages.at(-1)!;
+    assert.equal(!!msg.error, type !== "done");
+    assert.equal(msg.stopped, undefined);
+    assert.deepEqual(msg.segments, [{ kind: "thought", seq: 1, text: "检查", final: true }]);
+  }
 });

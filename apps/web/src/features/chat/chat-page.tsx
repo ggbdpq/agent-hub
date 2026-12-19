@@ -20,7 +20,7 @@ import type { ChatMessage, Segment } from "@/stores/chat";
 const QUICK_ASKS = ["日常自用来点花", "想给妈妈送生日礼物", "去医院探望长辈买什么花"];
 
 function ThoughtPanel({ seq, text, final }: { seq: number; text: string; final: boolean }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(final);
   const wasFinal = useRef(final);
   // 思考完成后自动折叠（深度思考渲染：过程可见建立信任，折叠保住效率）
   useEffect(() => {
@@ -109,6 +109,7 @@ const MessageRow = memo(function MessageRow({
             ))}
           </div>
         </Boneyard>
+        {message.stopped && <p role="status" className="mt-2 text-sm text-muted-foreground">已停止生成</p>}
         {message.error && (
           <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {message.error}
@@ -143,6 +144,7 @@ export function ChatPage() {
   const reset = useChatStore((s) => s.reset);
   const openEvidence = useChatStore((s) => s.openEvidence);
   const [input, setInput] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -205,8 +207,15 @@ export function ChatPage() {
 
       {/* 输入区 */}
       <div className="shrink-0 border-t p-4">
+        {messages.at(-1)?.error && (
+          <Button size="sm" variant="outline" className="mb-2" onClick={() => {
+            const question = messages.at(-2)?.text;
+            if (question) void sendMessage(question);
+          }}>重试上个问题</Button>
+        )}
         <div className="mx-auto flex max-w-3xl items-center gap-2">
           <Input
+            ref={inputRef}
             value={input}
             placeholder={busy ? "花语顾问思考中…" : "说说你的用花场景，例如「送闺蜜生日花束」"}
             onChange={(e) => setInput(e.target.value)}
@@ -214,7 +223,10 @@ export function ChatPage() {
             disabled={busy}
           />
           {busy ? (
-            <Button variant="destructive" size="icon" onClick={abort} title="停止生成">
+            <Button variant="destructive" size="icon" onClick={() => {
+              abort();
+              requestAnimationFrame(() => inputRef.current?.focus());
+            }} title="停止生成">
               <Square className="size-4" />
             </Button>
           ) : (

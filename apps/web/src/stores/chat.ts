@@ -26,6 +26,7 @@ export interface ChatMessage {
   segments: Segment[];
   text?: string;
   error?: string;
+  stopped?: boolean;
 }
 
 interface ChatState {
@@ -60,6 +61,16 @@ export const useChatStore = create<ChatState>((set, get) => {
       ...(phase ? { phase } : null),
       messages: s.messages.map((m) => (m.id === agentId ? patch(m) : m)),
     }));
+
+  const finish = (id: string, phase: "idle" | "done" | "error", error?: string) =>
+    patchAgent(id, (message) => ({
+      ...message,
+      ...(phase === "idle" && { stopped: true }),
+      ...(error && { error }),
+      segments: message.segments.map((seg) =>
+        seg.kind === "thought" && !seg.final ? { ...seg, final: true } : seg,
+      ),
+    }), phase);
 
   const appendSegment = (agentId: string, segment: Segment, phase?: StreamingPhase) =>
     patchAgent(agentId, (m) => ({ ...m, segments: [...m.segments, segment] }), phase);
@@ -136,14 +147,14 @@ export const useChatStore = create<ChatState>((set, get) => {
               );
               break;
             case "done":
-              set({ phase: "done" });
+              finish(agentId, "done");
               return;
             case "error":
-              patchAgent(agentId, (m) => ({ ...m, error: parsed.message }), "error");
+              finish(agentId, "error", parsed.message || "回答失败，请重试");
               return;
           }
         }
-        throw new Error("响应流提前结束，未收到完成事件");
+        throw new Error("连接中断，回答可能不完整（未收到完成事件）");
       } catch (error) {
         if (abortRef !== controller || controller.signal.aborted) return;
         // 错误分级展示：契约违规不暴露原始 JSON 给用户，控制台保留细节
@@ -154,7 +165,7 @@ export const useChatStore = create<ChatState>((set, get) => {
               ? error.message
               : String(error);
         console.error("[agent] 流式事件异常:", error);
-        patchAgent(agentId, (m) => ({ ...m, error: message }), "error");
+        finish(agentId, "error", message);
       } finally {
         if (abortRef === controller) {
           abortRef = null;
@@ -164,8 +175,11 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     abort: () => {
-      abortRef?.abort();
-      set({ phase: "idle" });
+      const last = get().messages.at(-1);
+      if (!abortRef || last?.role !== "agent") return;
+      abortRef.abort();
+      abortRef = null;
+      finish(last.id, "idle");
     },
 
     reset: () => {
