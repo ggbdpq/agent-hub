@@ -34,7 +34,7 @@ export async function payNotify(
     url: `/orders/${encodeURIComponent(orderId)}/notify`,
     method: "POST",
     data: { orderId, channel, sign },
-    schema: z.object({ duplicate: z.boolean(), orderId: z.string(), status: z.string() }),
+    schema: z.object({ duplicate: z.boolean(), orderId: z.literal(orderId), status: z.literal("paid") }),
     signal,
   });
 }

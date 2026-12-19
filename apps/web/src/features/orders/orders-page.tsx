@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { reconcileOrders } from "./payment";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -33,20 +34,25 @@ const STATUS_META: Record<
 const CHANNEL_LABEL = { wechat: "微信支付", alipay: "支付宝" } as const;
 
 interface CashierState {
-  order: Order;
-  paying: boolean;
-  duplicate: boolean | null;
+  orderId: string;
+  phase: "ready" | "sending" | "unknown" | "duplicate";
 }
 
 export function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [cashier, setCashier] = useState<CashierState | null>(null);
 
+  const order = orders.find((o) => o.orderId === cashier?.orderId);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+
   const refresh = useCallback(async () => {
     try {
-      setOrders(await listOrders());
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      const fresh = await listOrders();
+      setOrders((previous) => reconcileOrders(previous, fresh));
+      setRefreshFailed(false);
+      return fresh;
+    } catch {
+      setRefreshFailed(true);
     }
   }, []);
 
@@ -57,33 +63,41 @@ export function OrdersPage() {
   const openPayDialog = async (order: Order) => {
     try {
       const paying = await openCashier(order.orderId);
-      setOrders((list) => list.map((o) => (o.orderId === paying.orderId ? paying : o)));
-      setCashier({ order: paying, paying: false, duplicate: null });
+      if (paying.orderId !== order.orderId) throw new Error("收银台订单不匹配");
+      setOrders((list) => list.map((o) => (o.orderId === paying.orderId && o.status !== "paid" ? paying : o)));
+      if (paying.status === "closed") throw new Error("该订单已关闭");
+      setCashier({ orderId: paying.orderId, phase: "ready" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     }
   };
 
   const confirmPay = async () => {
-    if (!cashier) return;
-    setCashier({ ...cashier, paying: true });
+    if (!cashier || !order || order.status !== "paying" || cashier.phase !== "ready") return;
+    const pending: CashierState = { orderId: order.orderId, phase: "sending" };
+    setCashier(pending);
     try {
-      // 模拟"支付平台"侧：生成签名 → 异步回调商户（本沙箱内直调 notify 接口）
-      const sign = await sandboxSign(cashier.order.orderId, cashier.order.channel);
-      const result = await payNotify(cashier.order.orderId, cashier.order.channel, sign);
-      setCashier({ ...cashier, duplicate: result.duplicate, paying: false });
-      toast[result.duplicate ? "info" : "success"](
-        result.duplicate ? "重复回调：幂等处理，未重复入账" : "支付成功",
-      );
+      const sign = await sandboxSign(order.orderId, order.channel);
+      const result = await payNotify(order.orderId, order.channel, sign);
+      setOrders((list) => list.map((o) => o.orderId === result.orderId ? { ...o, status: result.status } : o));
+      setCashier((current) => current === pending
+        ? { ...pending, phase: result.duplicate ? "duplicate" : "ready" }
+        : current);
       await refresh();
-    } catch (error) {
-      setCashier({ ...cashier, paying: false });
-      toast.error(error instanceof Error ? error.message : String(error));
+    } catch {
+      setCashier((current) => current === pending ? { ...pending, phase: "unknown" } : current);
+    }
+  };
+
+  const verify = async () => {
+    const fresh = await refresh();
+    if (cashier && fresh?.some((o) => o.orderId === cashier.orderId && o.status === "paying")) {
+      setCashier((current) => current === cashier ? { ...cashier, phase: "ready" } : current);
     }
   };
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4 overflow-y-auto p-5">
+    <div className="mx-auto h-full w-full max-w-2xl space-y-4 overflow-y-auto p-5">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">订单支付（沙箱）</CardTitle>
@@ -92,7 +106,13 @@ export function OrdersPage() {
           </p>
         </CardHeader>
         <CardContent className="space-y-3">
-          {orders.length === 0 && (
+          {refreshFailed && (
+            <div role="alert" className="text-sm">
+              订单列表刷新失败，已确认的支付结果保留。
+              <Button size="sm" variant="outline" onClick={refresh}>重新查询订单</Button>
+            </div>
+          )}
+          {!refreshFailed && orders.length === 0 && (
             <p className="text-sm text-muted-foreground">
               还没有订单——去「花语顾问」拿一份推荐，点卡片上的「下单」。
             </p>
@@ -130,36 +150,42 @@ export function OrdersPage() {
       </Card>
 
       {/* 模拟收银台 */}
-      <Dialog open={cashier !== null} onOpenChange={(open) => !open && setCashier(null)}>
+      <Dialog open={!!order} onOpenChange={(open) => !open && setCashier(null)}>
         <DialogContent>
-          {cashier && (
+          {cashier && order && (
             <>
               <DialogHeader>
-                <DialogTitle>{CHANNEL_LABEL[cashier.order.channel]} · 沙箱收银台</DialogTitle>
+                <DialogTitle>{CHANNEL_LABEL[order.channel]} · 沙箱收银台</DialogTitle>
                 <DialogDescription>
-                  真实场景这里是微信/支付宝收银台；支付完成后由平台服务器异步回调商户。
+                  单号 {order.orderNo} · 仅模拟支付
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
                 <div className="rounded-lg border p-4 text-center">
                   <p className="text-xs text-muted-foreground">支付金额</p>
                   <p className="text-2xl font-semibold">
-                    ¥{(cashier.order.amountFen / 100).toFixed(2)}
+                    ¥{(order.amountFen / 100).toFixed(2)}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">{cashier.order.flowerName}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{order.flowerName}</p>
                 </div>
-                {cashier.duplicate === null ? (
+                {order.status === "closed" ? <p>该订单已关闭</p> :
+                 order.status !== "paid" && cashier.phase === "unknown" ? (
+                  <div role="alert" className="space-y-2 text-sm">
+                    <p>{refreshFailed ? "查询失败，请重新查询。" : "支付结果待核实，请先查询原订单。"}</p>
+                    <Button onClick={verify}>查询支付结果</Button>
+                  </div>
+                ) : order.status !== "paid" ? (
                   <Button
                     className="w-full"
-                    disabled={cashier.paying}
+                    disabled={cashier.phase === "sending"}
                     onClick={() => void confirmPay()}
                   >
-                    {cashier.paying ? "支付中…" : "模拟支付成功"}
+                    {cashier.phase === "sending" ? "支付中…" : "模拟支付成功"}
                   </Button>
                 ) : (
                   <div className="space-y-2 text-center text-sm">
                     <p className="font-medium text-emerald-600">
-                      {cashier.duplicate
+                      {cashier.phase === "duplicate"
                         ? "该订单已支付（本次为重复回调，已幂等处理）"
                         : "支付成功"}
                     </p>

@@ -150,3 +150,40 @@ test("巡检恢复暂时不可达时保留审批，重连不新建", async ({ pa
   await expect(page.getByText("巡检报告")).toBeVisible();
   expect(creates).toBe(1);
 });
+
+test("A 的通知迟到不改写 B，已支付后列表刷新失败仍可查询", async ({ page, request }) => {
+  async function create(flowerName: string, amountFen: number) {
+    const res = await request.post("/api/orders", { data: { flowerName, amountFen, channel: "wechat" } });
+    return res.json();
+  }
+  const a = await create("玫瑰", 6911);
+  const b = await create("洋桔梗", 3599);
+  const row = (no: string) => page.getByText("单号 " + no).locator("../../..");
+  const pay = page.getByRole("button", { name: "模拟支付成功" });
+  const dialog = page.getByRole("dialog");
+  await page.goto("/orders");
+  const release = Promise.withResolvers<void>();
+  const received = Promise.withResolvers<void>();
+  await page.route("**/" + a.orderId + "/notify", async (route) => {
+    const response = await route.fetch();
+    received.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  await row(a.orderNo).getByRole("button").click();
+  await pay.click();
+  await received.promise;
+  await page.keyboard.press("Escape");
+  await row(b.orderNo).getByRole("button").click();
+  await expect(dialog).toContainText(b.orderNo);
+  release.resolve();
+  await expect(row(a.orderNo)).toContainText("已支付");
+  await expect(dialog).toContainText(b.orderNo);
+  await expect(dialog).toContainText("¥35.99");
+  await page.route("**/api/orders", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await pay.click();
+  await page.getByRole("button", { name: "完成" }).click();
+  await expect(page.getByText(/订单列表刷新失败/)).toBeVisible();
+  await expect(row(b.orderNo)).toContainText("已支付");
+  await expect(row(b.orderNo).getByRole("button")).toHaveCount(0);
+});
