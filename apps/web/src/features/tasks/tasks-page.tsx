@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { queryMode } from "./query-mode";
+import { selectTask, TASK_ID_KEY } from "./task-selection";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -19,7 +20,6 @@ import { toast } from "sonner";
  */
 
 const POLL_INTERVAL_MS = 3_000;
-const TASK_ID_KEY = "agent-hub:care-plan-task-id";
 
 const PAGE_STATUS_META = {
   waiting: { label: "排队中", tone: "secondary" as const },
@@ -70,16 +70,19 @@ export function TasksPage() {
     };
   }, [task, savedId, polling, restoring]);
 
-  const updateTask = (snapshot: TaskSnapshot) => {
-    setPollError(null);
-    setTask(snapshot);
-    localStorage.setItem(TASK_ID_KEY, snapshot.taskId);
+  const updateTask = async (pending: Promise<TaskSnapshot>, taskId?: string) => {
+    const snapshot = await selectTask(pending, taskId);
+    if (snapshot) {
+      setPollError(null);
+      setTask(snapshot);
+    }
+    return snapshot;
   };
 
   const handleCreate = async () => {
     try {
       setBusy(true);
-      updateTask(await createTask());
+      await updateTask(createTask());
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -90,7 +93,7 @@ export function TasksPage() {
   const handleCancel = async () => {
     if (!task) return;
     try {
-      updateTask(await cancelTask(task.taskId));
+      await updateTask(cancelTask(task.taskId), task.taskId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     }
@@ -100,8 +103,8 @@ export function TasksPage() {
     if (!task) return;
     try {
       setBusy(true);
-      updateTask(await confirmTask(task.taskId));
-      toast.success("已保存到我的养护方案");
+      const result = await updateTask(confirmTask(task.taskId), task.taskId);
+      if (result?.status === "archived") toast.success("已保存到我的养护方案");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
