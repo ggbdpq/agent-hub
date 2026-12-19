@@ -17,28 +17,6 @@ import {
  * 强制——事件必须过 zod 才进渲染。SSE 支持 Last-Event-ID 断点续传（ADR-0008）。
  */
 
-/** 保留旧锚点兼容性，丢失内存时忽略历史序号。 */
-const RESUME_KEY = "agent-hub-run";
-
-export function saveResumeAnchor(runId: string): void {
-  localStorage.setItem(RESUME_KEY, JSON.stringify({ runId }));
-}
-
-export function loadResumeAnchor(): { runId: string } | null {
-  try {
-    const raw = localStorage.getItem(RESUME_KEY);
-    if (!raw) return null;
-    return z.object({ runId: z.string().min(1) }).parse(JSON.parse(raw));
-  } catch {
-    localStorage.removeItem(RESUME_KEY);
-    return null;
-  }
-}
-
-export function clearResumeAnchor(runId: string): void {
-  if (loadResumeAnchor()?.runId === runId) localStorage.removeItem(RESUME_KEY);
-}
-
 const InspectionRun = RunRecord.extend({ input: InspectionRequest });
 export type InspectionRun = z.infer<typeof InspectionRun>;
 

@@ -19,13 +19,17 @@ import {
   approvalAccepted,
   resolveApproval,
   reportOf,
-  saveResumeAnchor,
-  loadResumeAnchor,
-  clearResumeAnchor,
   streamRunEvents,
   type StreamHandle,
   type InspectionRun,
 } from "@/services/runs";
+import {
+  saveResumeAnchor,
+  loadResumeAnchor,
+  finishRun,
+  forgetRun,
+  lastFinishedRun,
+} from "@/services/run-anchors";
 
 /**
  * 巡检运行时间线页（I7）
@@ -327,11 +331,14 @@ export function RunsPage() {
           const fresh = await getRun(id, signal);
           if (signal.aborted) return;
           setRecord(fresh);
-          setSite(fresh.input.site);
-          setDeviceIds(fresh.input.deviceIds.join(", "));
-          setGoal(fresh.input.goal ?? "");
+          // 回看终态时不覆盖用户正在填写的下一次巡检。
+          if (id !== lastFinishedRun()) {
+            setSite(fresh.input.site);
+            setDeviceIds(fresh.input.deviceIds.join(", "));
+            setGoal(fresh.input.goal ?? "");
+          }
           if (isTerminal(fresh.status) && lastEvent.current?.type === `run.${fresh.status}`) {
-            clearResumeAnchor(id);
+            finishRun(id);
             setRunId(undefined);
             return;
           }
@@ -351,7 +358,9 @@ export function RunsPage() {
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof ApiError && err.status === 404) {
-          clearResumeAnchor(id);
+          forgetRun(id);
+          lastEvent.current = null;
+          setEvents([]);
           setRunId(undefined);
           setRecord(null);
           setError("原巡检不存在，可重新发起。");
@@ -397,6 +406,7 @@ export function RunsPage() {
   const report = record ? reportOf(record) : null;
   const locked = starting || !!runId;
   const restoring = runId && !record;
+  const previous = !locked && !record ? lastFinishedRun() : null;
 
   return (
     <div className="mx-auto h-full w-full max-w-3xl space-y-4 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-6">
@@ -419,6 +429,17 @@ export function RunsPage() {
           <Button onClick={() => void start()} disabled={locked}>
             {starting ? "创建中…" : "发起巡检"}
           </Button>
+          {previous && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setError(null);
+                setRunId(previous);
+              }}
+            >
+              查看上次巡检
+            </Button>
+          )}
         </CardContent>
       </Card>
 
