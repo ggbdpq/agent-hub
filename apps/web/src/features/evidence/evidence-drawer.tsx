@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import {
   Sheet,
   SheetContent,
@@ -67,14 +68,23 @@ interface Props {
 }
 
 export function EvidenceDrawer({ open, active, history, onOpenChange }: Props) {
+  const trigger = useRef<HTMLElement | null>(null);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent>
+      <SheetContent
+        onOpenAutoFocus={() => {
+          trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          trigger.current?.focus();
+        }}
+      >
         <SheetHeader>
           <SheetTitle>推荐依据</SheetTitle>
-          <SheetDescription>每条 AI 结论都来自以下记录，点引用可逐层查看。</SheetDescription>
+          <SheetDescription>当前引用和本次回答中已查看的其他依据。</SheetDescription>
         </SheetHeader>
-        <div className="flex flex-col gap-3 overflow-y-auto px-5 pb-5">
+        <div className="flex flex-col gap-3 overflow-y-auto px-5 pb-5 [overflow-wrap:anywhere]">
           {active && <EvidenceItem evidence={active} />}
           {history
             .filter((e) => e.id !== active?.id)
@@ -82,7 +92,7 @@ export function EvidenceDrawer({ open, active, history, onOpenChange }: Props) {
               <EvidenceItem key={e.id} evidence={e} />
             ))}
           {!active && history.length === 0 && (
-            <p className="text-sm text-muted-foreground">暂无依据记录——先在对话里获取一次推荐。</p>
+            <p className="text-sm text-muted-foreground">未找到这条推荐的依据，请在回答结束后重试。</p>
           )}
         </div>
       </SheetContent>

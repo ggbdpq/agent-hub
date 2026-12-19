@@ -34,12 +34,12 @@ interface ChatState {
   phase: StreamingPhase;
   /** 会话标识：首次发送时生成，"清空"后重置；同一会话内多轮共享（WP5 多轮记忆） */
   threadId: string | null;
-  /** 依据抽屉是全局单例：active 为空展示逐层依据历史 */
+  /** 引用和已查看的依据都限定在同一条回答内。 */
   evidenceDrawer: { open: boolean; active: Evidence | null; history: Evidence[] };
   sendMessage: (text: string) => Promise<void>;
   abort: () => void;
   reset: () => void;
-  openEvidence: (evidenceId: string) => void;
+  openEvidence: (messageId: string, evidenceId: string) => void;
   closeEvidence: () => void;
 }
 
@@ -184,28 +184,16 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     reset: () => {
       abortRef?.abort();
-      set({ messages: [], phase: "idle", threadId: null });
+      abortRef = null;
+      set({ messages: [], phase: "idle", threadId: null, evidenceDrawer: { open: false, active: null, history: [] } });
     },
 
-    openEvidence: (evidenceId) => {
-      let found: Evidence | null = null;
-      outer: for (const msg of get().messages) {
-        for (const seg of msg.segments) {
-          if (seg.kind === "evidence" && seg.evidence.id === evidenceId) {
-            found = seg.evidence;
-            break outer;
-          }
-        }
-      }
-      if (!found) return;
-      const active = found;
-      set((s) => ({
-        evidenceDrawer: {
-          open: true,
-          active,
-          history: [...s.evidenceDrawer.history.filter((e) => e.id !== active.id), active],
-        },
-      }));
+    openEvidence: (messageId, evidenceId) => {
+      const message = get().messages.find((m) => m.id === messageId);
+      const evidence = message?.segments.flatMap((seg) => seg.kind === "evidence" ? [seg.evidence] : []) ?? [];
+      const active = evidence.find((item) => item.id === evidenceId) ?? null;
+      const history = get().evidenceDrawer.history.filter((item) => item !== active && evidence.includes(item));
+      set({ evidenceDrawer: { open: true, active, history: active ? [...history, active] : [] } });
     },
 
     closeEvidence: () => set((s) => ({ evidenceDrawer: { ...s.evidenceDrawer, open: false } })),

@@ -81,7 +81,7 @@ const MessageRow = memo(function MessageRow({
 }: {
   message: ChatMessage;
   loading: boolean;
-  onOpenEvidence: (id: string) => void;
+  onOpenEvidence: (messageId: string, id: string) => void;
   onOrder: (item: { name: string; priceFen: number }) => void;
 }) {
   if (message.role === "user") {
@@ -103,7 +103,7 @@ const MessageRow = memo(function MessageRow({
               <SegmentView
                 key={i}
                 segment={segment}
-                onOpenEvidence={onOpenEvidence}
+                onOpenEvidence={(id) => onOpenEvidence(message.id, id)}
                 onOrder={onOrder}
               />
             ))}

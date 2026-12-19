@@ -175,3 +175,29 @@ test("断流、服务端错误和正常 done 均结束尚未收尾的思考", as
     assert.deepEqual(msg.segments, [{ kind: "thought", seq: 1, text: "检查", final: true }]);
   }
 });
+
+test("依据按本条回答查找，同名引用、缺失、清空都不串轮", async (t) => {
+  const streams = controlledHttp(t);
+  const state = useChatStore.getState;
+  for (const source of ["来源一", "来源二"]) {
+    const current = state().sendMessage(source);
+    await setImmediate();
+    const stream = streams.at(-1)!;
+    emit(stream, { type: "evidence", evidence: {
+      id: "相同:id", source, sourceKind: "care_record", credibility: 85, quote: source, analyzedAt: "今天",
+    } });
+    emit(stream, { type: "done", replyId: source });
+    await current;
+    state().openEvidence(state().messages.at(-1)!.id, "相同:id");
+    assert.equal(state().evidenceDrawer.active?.source, source);
+    assert.equal(state().evidenceDrawer.history.length, 1);
+    state().closeEvidence();
+  }
+  state().openEvidence(state().messages[1].id, "缺失");
+  assert.equal(state().evidenceDrawer.active, null);
+  assert.deepEqual(state().evidenceDrawer.history, []);
+  state().openEvidence(state().messages[1].id, "相同:id");
+  assert.equal(state().evidenceDrawer.active?.source, "来源一");
+  state().reset();
+  assert.deepEqual(state().evidenceDrawer, { open: false, active: null, history: [] });
+});
