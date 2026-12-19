@@ -109,6 +109,8 @@ test("巡检页：发起巡检 → 审批 → 报告完成（创建到终态全�
 test("巡检页：审批中断 → 刷新页面重建时间线和审批条 → 批准 → 报告", async ({ page }) => {
   await page.goto("/runs");
   await page.getByLabel(/设备 ID/).fill("INV-001, INV-005, INV-002");
+  await page.getByLabel("站点").fill("北区");
+  await page.getByLabel("巡检目标").fill("夜班复核");
   await page.getByRole("button", { name: "发起巡检" }).click();
 
   // critical 设备触发人工审批
@@ -117,6 +119,9 @@ test("巡检页：审批中断 → 刷新页面重建时间线和审批条 → �
   // 刷新按 runId 从头重放，本页没有可复用的事件游标
   await page.reload();
   await expect(page.getByText("批准派无人机")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel("站点")).toHaveValue("北区");
+  await expect(page.getByLabel("巡检目标")).toHaveValue("夜班复核");
+  await expect(page.getByLabel(/设备 ID/)).not.toBeEditable();
   await page.getByRole("button", { name: "批准派无人机" }).click();
 
   await expect(page.getByText("巡检报告")).toBeVisible({ timeout: 30_000 });

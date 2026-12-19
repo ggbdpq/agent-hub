@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import type { RunEvent, RunRecord } from "@shared/index";
+import type { RunEvent } from "@shared/index";
 import type { InspectionReport } from "@shared/index";
 import {
   createRun,
@@ -24,6 +24,7 @@ import {
   clearResumeAnchor,
   streamRunEvents,
   type StreamHandle,
+  type InspectionRun,
 } from "@/services/runs";
 
 /**
@@ -301,7 +302,7 @@ export function RunsPage() {
   const [site, setSite] = useState("SITE-A");
   const [deviceIds, setDeviceIds] = useState("INV-001, INV-005, INV-002");
   const [goal, setGoal] = useState("例行巡检：遥测比对与异常判读");
-  const [record, setRecord] = useState<RunRecord | null>(null);
+  const [record, setRecord] = useState<InspectionRun | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const approval = pendingApproval(events);
   const [error, setError] = useState<string | null>(null);
@@ -326,6 +327,9 @@ export function RunsPage() {
           const fresh = await getRun(id, signal);
           if (signal.aborted) return;
           setRecord(fresh);
+          setSite(fresh.input.site);
+          setDeviceIds(fresh.input.deviceIds.join(", "));
+          setGoal(fresh.input.goal ?? "");
           if (isTerminal(fresh.status) && lastEvent.current?.type === `run.${fresh.status}`) {
             clearResumeAnchor(id);
             setRunId(undefined);
@@ -391,6 +395,8 @@ export function RunsPage() {
   }, [site, deviceIds, goal]);
 
   const report = record ? reportOf(record) : null;
+  const locked = starting || !!runId;
+  const restoring = runId && !record;
 
   return (
     <div className="mx-auto h-full w-full max-w-3xl space-y-4 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-6">
@@ -400,17 +406,17 @@ export function RunsPage() {
         <CardContent className="grid gap-3 sm:flex sm:flex-wrap sm:items-end sm:pt-6">
           <label className="flex flex-col gap-1 text-sm">
             站点
-            <Input value={site} onChange={(e) => setSite(e.target.value)} className="sm:w-36" />
+            <Input readOnly={locked} value={restoring ? "" : site} onChange={(e) => setSite(e.target.value)} className="sm:w-36" />
           </label>
           <label className="flex flex-1 flex-col gap-1 text-sm">
             设备 ID（逗号分隔）
-            <Input value={deviceIds} onChange={(e) => setDeviceIds(e.target.value)} />
+            <Input readOnly={locked} value={restoring ? "" : deviceIds} onChange={(e) => setDeviceIds(e.target.value)} />
           </label>
           <label className="flex flex-1 flex-col gap-1 text-sm">
             巡检目标
-            <Input value={goal} onChange={(e) => setGoal(e.target.value)} />
+            <Input readOnly={locked} value={restoring ? "" : goal} onChange={(e) => setGoal(e.target.value)} />
           </label>
-          <Button onClick={() => void start()} disabled={starting || !!runId}>
+          <Button onClick={() => void start()} disabled={locked}>
             {starting ? "创建中…" : "发起巡检"}
           </Button>
         </CardContent>
@@ -451,6 +457,12 @@ export function RunsPage() {
               run {record.runId.slice(0, 8)} · 第 {started?.attempt ?? record.attempt} 次执行
             </span>
           </div>
+          {terminal && (
+            <p className="text-sm text-muted-foreground">
+              本次巡检：{record.input.site} · {record.input.deviceIds.join("、")}
+              {record.input.goal && ` · ${record.input.goal}`}
+            </p>
+          )}
           {events.length > 0 ? <Timeline events={events} /> : null}
           {terminal && report ? (
             <ReportView report={report} requested={record.input.deviceIds} events={events} />

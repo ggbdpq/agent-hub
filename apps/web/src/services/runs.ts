@@ -6,6 +6,7 @@ import {
   RunEvent,
   RunRecord,
   InspectionReport,
+  InspectionRequest,
   type RunEvent as RunEventType,
 } from "@shared/index";
 
@@ -38,15 +39,11 @@ export function clearResumeAnchor(runId: string): void {
   if (loadResumeAnchor()?.runId === runId) localStorage.removeItem(RESUME_KEY);
 }
 
-export type CreateRunBody = {
-  site: string;
-  deviceIds: string[];
-  window?: string | null;
-  goal?: string | null;
-};
+const InspectionRun = RunRecord.extend({ input: InspectionRequest });
+export type InspectionRun = z.infer<typeof InspectionRun>;
 
 /** 创建巡检 run；Idempotency-Key 供重试去重（服务端幂等返回同一 run） */
-export async function createRun(body: CreateRunBody): Promise<z.infer<typeof RunRecord>> {
+export async function createRun(body: z.infer<typeof InspectionRequest>): Promise<InspectionRun> {
   const idempotencyKey = crypto.randomUUID();
   let res: Response;
   try {
@@ -64,7 +61,7 @@ export async function createRun(body: CreateRunBody): Promise<z.infer<typeof Run
   if (!res.ok) {
     throw new ApiError("HTTP", `HTTP ${res.status} ${res.statusText}`, payload);
   }
-  const parsed = RunRecord.safeParse(payload);
+  const parsed = InspectionRun.safeParse(payload);
   if (!parsed.success) {
     throw new ApiError("CONTRACT", "run 响应不符合契约", parsed.error);
   }
@@ -74,8 +71,8 @@ export async function createRun(body: CreateRunBody): Promise<z.infer<typeof Run
 export async function getRun(
   runId: string,
   signal?: AbortSignal,
-): Promise<z.infer<typeof RunRecord>> {
-  return request({ url: `/runs/${encodeURIComponent(runId)}`, schema: RunRecord, signal });
+): Promise<InspectionRun> {
+  return request({ url: `/runs/${encodeURIComponent(runId)}`, schema: InspectionRun, signal });
 }
 
 export function reportOf(
