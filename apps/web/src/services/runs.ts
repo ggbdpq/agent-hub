@@ -97,7 +97,7 @@ export async function resolveApproval(
     url: `/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
     method: "POST",
     data: { approved, note },
-    schema: z.object({ ok: z.boolean() }),
+    schema: z.object({ ok: z.literal(true), approval_id: z.literal(approvalId), approved: z.literal(approved) }),
   });
 }
 

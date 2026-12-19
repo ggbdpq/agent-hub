@@ -37,11 +37,66 @@ const NODE_LABEL: Record<string, string> = {
 };
 const TOOL_EVENTS = new Set(["tool.called", "tool.result", "tool.denied", "tool.deduplicated"]);
 
-interface ApprovalRequest {
-  approvalId: string;
-  question: string;
-  devices: string[];
-  resolved: boolean;
+import { pendingApproval, isTerminal } from "./run-state";
+
+function ApprovalBar({ runId, approval }: {
+  runId: string;
+  approval: NonNullable<ReturnType<typeof pendingApproval>>;
+}) {
+  const [phase, setPhase] = useState<"ready" | "sending" | "unknown" | "checking" | "accepted">("ready");
+  const { approvalId, question, devices, seq } = approval;
+
+  async function decide(approved: boolean) {
+    setPhase("sending");
+    try {
+      await resolveApproval(runId, approvalId, approved);
+      setPhase("accepted");
+    } catch {
+      setPhase("unknown");
+    }
+  }
+
+  async function verify() {
+    setPhase("checking");
+    // 只重读本张审批单，主时间线继续接收决定。核实不发 POST。
+    const probe = streamRunEvents(runId, {
+      lastSeq: seq - 1,
+      onEvent(event) {
+        if (event.seq !== seq || pendingApproval([event])?.approvalId !== approvalId) return;
+        void getRun(runId).then((fresh) => {
+          setPhase(isTerminal(fresh.status) ? "accepted" : "ready");
+        }).catch(() => setPhase("unknown"));
+        probe.abort();
+      },
+    });
+    try {
+      await probe.promise;
+      setPhase("unknown");
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) setPhase("unknown");
+    }
+  }
+
+  return (
+    <div className="rounded border border-amber-300 bg-amber-50 p-3">
+      <div className="mb-2 text-sm font-medium">{question}</div>
+      <div className="mb-3 text-xs text-muted-foreground">待复核设备：{devices.join("、") || "-"}</div>
+      <div role="status" className="mb-2 text-sm">
+        {phase === "sending" && "正在提交审批…"}
+        {phase === "accepted" && "已受理，等待审批结果…"}
+        {phase === "unknown" && "审批结果待核实，请先核实再重试。"}
+        {phase === "checking" && "正在核实审批结果…"}
+      </div>
+      {phase === "unknown" || phase === "checking" ? (
+        <Button size="sm" disabled={phase === "checking"} onClick={verify}>核实审批结果</Button>
+      ) : (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={phase !== "ready"} onClick={() => decide(true)}>批准派无人机</Button>
+          <Button size="sm" disabled={phase !== "ready"} variant="outline" onClick={() => decide(false)}>拒绝</Button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function eventNode(event: RunEvent): string {
@@ -200,29 +255,17 @@ export function RunsPage() {
   const [goal, setGoal] = useState("例行巡检：遥测比对与异常判读");
   const [record, setRecord] = useState<RunRecord | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
-  const [pendingApproval, setPendingApproval] = useState<ApprovalRequest | null>(null);
+  const approval = pendingApproval(events);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const streamRef = useRef<StreamHandle | null>(null);
   const lastSeqRef = useRef(0);
 
-  const terminal = record !== null && ["completed", "failed", "cancelled", "partial"].includes(record.status);
+  const terminal = record !== null && isTerminal(record.status);
 
   const ingest = useCallback((event: RunEvent) => {
     lastSeqRef.current = Math.max(lastSeqRef.current, event.seq);
     setEvents((prev) => [...prev, event]);
-    if (event.type === "approval.required") {
-      const payload = event.payload as { approvalId?: string; question?: string; devices?: string[] };
-      setPendingApproval({
-        approvalId: String(payload.approvalId ?? ""),
-        question: String(payload.question ?? "是否批准？"),
-        devices: Array.isArray(payload.devices) ? payload.devices.map(String) : [],
-        resolved: false,
-      });
-    }
-    if (event.type === "approval.resolved") {
-      setPendingApproval((current) => (current ? { ...current, resolved: true } : current));
-    }
   }, []);
 
   /** 订阅事件流；终态后拉详情取报告并清理恢复锚点 */
@@ -240,7 +283,7 @@ export function RunsPage() {
       .then(async () => {
         const fresh = await getRun(runId);
         setRecord(fresh);
-        if (["completed", "failed", "cancelled", "partial"].includes(fresh.status)) {
+        if (isTerminal(fresh.status)) {
           clearResumeAnchor();
         } else {
           // 服务端提前断流（罕见）：以最后 seq 重连续传
@@ -264,7 +307,7 @@ export function RunsPage() {
       .then((fresh) => {
         if (cancelled) return;
         setRecord(fresh);
-        if (["completed", "failed", "cancelled", "partial"].includes(fresh.status)) {
+        if (isTerminal(fresh.status)) {
           clearResumeAnchor();
         } else {
           // 刷新后内存丢失：从 0 重放全量事件重建时间线与未决审批条（事件幂等、
@@ -285,7 +328,6 @@ export function RunsPage() {
     setError(null);
     setStarting(true);
     setEvents([]);
-    setPendingApproval(null);
     lastSeqRef.current = 0;
     try {
       const ids = deviceIds
@@ -302,19 +344,6 @@ export function RunsPage() {
       setStarting(false);
     }
   }, [site, deviceIds, goal, follow]);
-
-  const decide = useCallback(
-    async (approved: boolean) => {
-      if (!record || !pendingApproval) return;
-      setPendingApproval({ ...pendingApproval, resolved: true });
-      try {
-        await resolveApproval(record.runId, pendingApproval.approvalId, approved);
-      } catch (err) {
-        setError(String((err as Error).message ?? err));
-      }
-    },
-    [record, pendingApproval],
-  );
 
   const report = record ? reportOf(record) : null;
 
@@ -336,7 +365,7 @@ export function RunsPage() {
             巡检目标
             <Input value={goal} onChange={(e) => setGoal(e.target.value)} />
           </label>
-          <Button onClick={() => void start()} disabled={starting}>
+          <Button onClick={() => void start()} disabled={starting || (!!record && !terminal)}>
             {starting ? "创建中…" : "发起巡检"}
           </Button>
         </CardContent>
@@ -346,21 +375,8 @@ export function RunsPage() {
         <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>
       ) : null}
 
-      {pendingApproval && !pendingApproval.resolved ? (
-        <div className="rounded border border-amber-300 bg-amber-50 p-3">
-          <div className="mb-2 text-sm font-medium">{pendingApproval.question}</div>
-          <div className="mb-3 text-xs text-muted-foreground">
-            待复核设备：{pendingApproval.devices.join("、") || "-"}
-          </div>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => void decide(true)}>
-              批准派无人机
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => void decide(false)}>
-              拒绝
-            </Button>
-          </div>
-        </div>
+      {record && !terminal && approval ? (
+        <ApprovalBar key={approval.approvalId} runId={record.runId} approval={approval} />
       ) : null}
 
       {record ? (
