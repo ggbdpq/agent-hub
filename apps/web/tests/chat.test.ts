@@ -212,3 +212,22 @@ test("依据按本条回答查找，同名引用、缺失、清空都不串轮",
   state().reset();
   assert.deepEqual(state().evidenceDrawer, { open: false, active: null, history: [] });
 });
+
+test("未发送草稿属于当前会话，发送其他问题不丢失，清空时移除", async (t) => {
+  const streams = controlledHttp(t);
+  const chat = useChatStore.getState;
+  chat().setDraft("  核对完金额再发 ");
+  const quick = chat().sendMessage("日常自用来点花");
+  await setImmediate();
+  emit(streams[0], { type: "done", replyId: "quick" });
+  await quick;
+  assert.equal(chat().draft, "  核对完金额再发 ");
+  const typed = chat().sendMessage("核对完金额再发");
+  await setImmediate();
+  emit(streams[1], { type: "done", replyId: "typed" });
+  await typed;
+  assert.equal(chat().draft, "");
+  chat().setDraft("未发送");
+  chat().reset();
+  assert.equal(chat().draft, "");
+});

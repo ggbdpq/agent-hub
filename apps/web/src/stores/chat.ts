@@ -30,6 +30,8 @@ export interface ChatMessage {
 }
 
 interface ChatState {
+  draft: string;
+  setDraft: (draft: string) => void;
   messages: ChatMessage[];
   phase: StreamingPhase;
   /** 会话标识：首次发送时生成，"清空"后重置；同一会话内多轮共享（WP5 多轮记忆） */
@@ -102,6 +104,8 @@ export const useChatStore = create<ChatState>((set, get) => {
     );
 
   return {
+    draft: "",
+    setDraft: (draft) => set({ draft }),
     messages: [],
     phase: "idle",
     threadId: null,
@@ -116,6 +120,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       const agentId = nextId("a");
       const agentMessage: ChatMessage = { id: agentId, role: "agent", segments: [] };
       set((s) => ({
+        draft: s.draft.trim() === text ? "" : s.draft,
         messages: [...s.messages, userMessage, agentMessage],
         phase: "thinking",
         threadId,
@@ -194,6 +199,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       abortRef?.abort();
       abortRef = null;
       set({
+        draft: "",
         messages: [],
         phase: "idle",
         threadId: null,

@@ -151,7 +151,8 @@ export function ChatPage() {
   const abort = useChatStore((s) => s.abort);
   const reset = useChatStore((s) => s.reset);
   const openEvidence = useChatStore((s) => s.openEvidence);
-  const [input, setInput] = useState("");
+  const input = useChatStore((s) => s.draft);
+  const setInput = useChatStore((s) => s.setDraft);
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -162,7 +163,6 @@ export function ChatPage() {
   const submit = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || busy) return;
-    setInput("");
     void sendMessage(trimmed);
   };
 
