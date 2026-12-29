@@ -26,6 +26,19 @@ def channel_peak(a, b):
     return np.asarray(ImageChops.lighter(ImageChops.lighter(red, green), blue))
 
 
+def row_centers(box, nodes, dpi, pairs):
+    # UIA 将设备行暴露为整个按钮。用同行单行读数的中心，与按钮中心比较。
+    lines = {line["text"].strip(): line["rects"][0] for line in box["lines"]}
+    rows = {}
+    for label, text in pairs:
+        el = next((n for n in nodes if (n["text"] or "").startswith(text)), None)
+        if not el or label not in lines:
+            raise ValueError("缺少行 " + label)
+        _, y, _, h = lines[label]
+        rows[label] = (el["y"] + el["h"] / 2) / dpi - (y + h / 2)
+    return rows
+
+
 def compare(folder, locked, case, window, audit):
     name = case["name"]
     dest = folder / name
@@ -114,6 +127,14 @@ def compare(folder, locked, case, window, audit):
         dx,dy,dw,dh = offsets
         edge = max(map(abs,[dx,dy,dx+dw,dy+dh]))
         region.update(native=rect,delta=offsets,maxEdge=edge)
+        if (name, key) in {("detail", "popup"), ("trace", "talk")}:
+            pairs = [("返回对话", "返回对话")]
+            if name == "detail":
+                pairs = [("92.6 °C", "A-03 ·"), ("86%", "A-01 ·"), ("74%", "A-02 ·")]
+                pairs.extend((s, s) for s in ("执行进度", "创建巡检", "采集与分析", "识别异常", "请求审批"))
+            offsets_y = row_centers(meta["boxes"][key], nodes, dpi, pairs)
+            region["rowCenterDeltaY"] = offsets_y
+            edge = region["maxEdge"] = max(edge, *map(abs, offsets_y.values()))
         if edge>4:
             reasons.append(key+" 边界")
         if min(rect[0],rect[1]) < -0.1 or rect[0]+rect[2]>w/dpi+0.1 or rect[1]+rect[3]>h/dpi+0.1:

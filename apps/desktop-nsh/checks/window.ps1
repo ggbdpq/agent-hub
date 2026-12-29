@@ -135,22 +135,25 @@ function Invoke-HubStep([string]$step) {
  }
  Start-Sleep -Milliseconds 120
 }
+function Clear-HubHover($items) {
+ # 关闭弹窗或切换布局时系统可能重新命中导航、图表等控件。
+ # 非悬停场景只向本次 HWND 发送离开事件，保持系统指针原位。
+ $top=$items|Where-Object id -eq 'top'|Select-Object -First 1
+ if($top){
+   $outside=([int]($top.y+$top.h/2) -shl 16) -bor [int]($top.x+$top.w/2)
+   [void][WindowProbe]::PostMessage($h,512,0,$outside)
+ }
+ [void][WindowProbe]::PostMessage($h,675,0,0)
+}
 function Save-HubScene($case) {
  $file="$dest/$($case.name)"
  $items=@(Read-HubWindow $h)
  for($attempt=0;$attempt -lt 60;$attempt++){
    $labels=$items.text -join '|'
    $missing=@($case.required|Where-Object {!$labels.Contains($_)})
-   if(!$script:over -and $labels -match '温度曲线 · \d+ 小时 · '){
-     # 弹窗关闭后，系统可能把停在图表上的指针重新报告给工作台。
-     # 仅向本次 HWND 发送离开事件，不反复调整系统指针。
-     $top=$items|Where-Object id -eq 'top'|Select-Object -First 1
-     if($top){
-       $outside=([int]($top.y+$top.h/2) -shl 16) -bor [int]($top.x+$top.w/2)
-       [void][WindowProbe]::PostMessage($h,512,0,$outside)
-     }
-     [void][WindowProbe]::PostMessage($h,675,0,0)
-     $missing+=@('图表仍有悬停读数')
+   if(!$script:over -and ($attempt -eq 0 -or $labels -match '温度曲线 · \d+ 小时 · ')){
+     Clear-HubHover $items
+     $missing+=@('等待非悬停状态稳定')
    }
    if(!$missing.Count){break}
    if($script:over -and $attempt -ge 8){break}
@@ -171,7 +174,7 @@ function Save-HubScene($case) {
        $now=@(Read-HubWindow $h).text -join '|'
        if($script:over -and !$now.Contains($case.required[-1])){throw '悬停提示在稳定截图前消失'}
        if(!$script:over -and $now -match '温度曲线 · \d+ 小时 · '){
-         [void][WindowProbe]::PostMessage($h,675,0,0)
+         Clear-HubHover $items
          $prev=''
          Start-Sleep -Milliseconds 100
          continue

@@ -997,7 +997,7 @@ function Detail(p: { sheet?: boolean }) {
           <Label size={12} text={"暂无结论 " + missing().length} color={c().muted} />
         )}
       </View>
-      <View style={{ ...row, marginTop: 15, marginBottom: 20 }}>
+      <View style={{ ...row, marginTop: 15, marginBottom: p.sheet ? 5 : 20 }}>
         <Label
           text={count("critical") + count("warning") >= 3 ? "异常设备" : "重点设备"}
           grow
@@ -1014,7 +1014,7 @@ function Detail(p: { sheet?: boolean }) {
       </View>
       <Devices />
       <View style={{ height: 1, backgroundColor: c().line, marginTop: 17, marginBottom: 17 }} />
-      <View style={{ ...row, marginBottom: 19 }}>
+      <View style={{ ...row, marginBottom: p.sheet ? 20 : 19 }}>
         <Label text="执行进度" grow strong />
         <Action
           text="详情"
@@ -1047,7 +1047,7 @@ function Detail(p: { sheet?: boolean }) {
 }
 function Trace() {
   return (
-    <View style={{ gap: 8 }}>
+    <View>
       <View style={row}>
         <Label
           grow
@@ -1059,7 +1059,7 @@ function Trace() {
         />
         <Label text={key()} size={12} color={c().muted} />
       </View>
-      <View style={{ marginTop: 6 }}>
+      <View style={{ marginTop: 14 }}>
         <Label
           text={forSite() + "，第 " + run.record()?.attempt + " 次执行"}
           size={13}
@@ -1067,7 +1067,7 @@ function Trace() {
           color={c().muted}
         />
       </View>
-      <View style={{ marginTop: 12 }}>
+      <View style={{ marginTop: 20 }}>
         <Steps detail trace />
       </View>
       <View style={row}>
@@ -1684,7 +1684,9 @@ function Care() {
           />
           <Action
             plain
-            text="生成养护方案"
+            id="生成养护方案"
+            text={narrow() ? "生成方案" : "生成养护方案"}
+            size={12}
             disabled={flora.careBusy() || !!flora.taskId()}
             act={() => void flora.updateCare("new")}
           />
