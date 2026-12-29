@@ -1,0 +1,13 @@
+{
+  "name": "AgentHub",
+  "id": "dev.ggbdpq.agenthub.inspection",
+  "version": "0.3.0",
+  "build": 3,
+  "singleInstance": true,
+  "capabilities": {
+    "application": true,
+    "windows": { "kinds": ["normal"], "levels": ["normal"], "max": 1 },
+    "network": { "http": [{ "host": "127.0.0.1", "schemes": ["http"], "methods": ["GET","HEAD","POST"], "pathPrefixes": ["/api/","/healthz"] }] },
+    "process": { "execute": ["node.exe","python.exe","agent-go.exe"], "env": ["AH_ROOT","AH_DATA","AH_PROFILE","AH_API_PORT","AH_TS_PORT","AH_GO_PORT","AGENT_MAX_THREADS"] }
+  }
+}

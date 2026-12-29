@@ -1,0 +1,17 @@
+{"engine":"ts","mode":"scripted","requests":0,"ms":{"thought":118.6132,"card":354.95839999999976,"evidence":355.94759999999974,"token":579.6841999999999,"done":785.1092000000001}}
+{"engine":"ts","mode":"scripted","requests":0,"ms":{"thought":60.27739999999994,"card":245.30300000000034,"evidence":245.35069999999996,"token":479.6857,"done":722.3809000000001}}
+{"engine":"ts","mode":"scripted","requests":0,"ms":{"thought":67.05330000000004,"card":300.6001000000001,"evidence":300.62789999999995,"token":536.1435999999999,"done":595.4639000000002}}
+{"engine":"ts","mode":"scripted","requests":0,"ms":{"thought":65.90779999999995,"card":315.8461000000002,"evidence":315.88189999999986,"token":549.6734000000001,"done":752.3951000000002}}
+{"engine":"ts","mode":"scripted","requests":0,"ms":{"thought":65.65730000000076,"card":283.9298000000008,"evidence":283.97569999999996,"token":516.0176000000001,"done":681.2099000000007}}
+{"engine":"ts","mode":"scripted","requests":0,"ms":{"thought":69.3155999999999,"card":349.47279999999955,"evidence":349.5111999999999,"token":581.7356,"done":781.0276000000003}}
+{"engine":"ts","mode":"scripted","requests":0,"ms":{"thought":67.53319999999985,"card":290.52030000000013,"evidence":290.53799999999956,"token":516.6894000000002,"done":575.5582000000004}}
+{"engine":"ts","mode":"scripted","requests":0,"ms":{"thought":51.89900000000034,"card":279.59259999999995,"evidence":279.6387000000004,"token":516.8843000000006,"done":716.8575000000001}}
+{"engine":"ts","mode":"agent-loop","requests":4,"ms":{"thought":145.32650000000103,"card":221.52580000000125,"evidence":221.5661,"token":243.6242000000002,"done":243.6864999999998}}
+{"engine":"ts","mode":"reasoning","requests":1,"ms":{"thought":131.48250000000007,"token":131.5097999999998,"done":131.54709999999977}}
+{"engine":"ts","mode":"reasoning","requests":1,"ms":{"thought":43.471700000000055,"token":43.490200000000186,"done":43.497300000000905}}
+{"engine":"ts","mode":"reasoning","requests":1,"ms":{"thought":35.64429999999993,"token":35.66469999999936,"done":35.67239999999947}}
+{"engine":"ts","mode":"reasoning","requests":1,"ms":{"thought":33.35250000000087,"token":33.37930000000051,"done":33.38840000000164}}
+{"engine":"ts","mode":"reasoning","requests":1,"ms":{"thought":33.22140000000036,"token":33.24079999999958,"done":33.249799999999595}}
+{"engine":"ts","mode":"long-preamble","requests":4,"ms":{"token":163.79889999999978,"card":232.52309999999852,"evidence":232.5607,"done":257.40989999999874}}
+{"engine":"ts","mode":"http500","requests":2,"ms":{"error":1889.055800000002}}
+{"engine":"ts","mode":"mid-stream-drop","requests":2,"ms":{"error":1518.8768000000018}}

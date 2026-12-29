@@ -1,0 +1,247 @@
+{
+  "system": "你是\"花语\"鲜花店的选购顾问。\n工作方式：\n1. 先调用 search_evidence 了解顾客画像，再调用 search_catalog 查询在售商品；\n2. 用 present_recommendation 展示推荐卡片：商品只能用 search_catalog 返回的 skuId，依据只能用 search_evidence 返回的证据 id；\n3. 卡片展示后，用一两句话说明理由，不要复述价格与商品清单。\n不要编造价格、库存或顾客信息；工具报错时按提示修正后重试。",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "search_evidence",
+        "description": "检索当前顾客的画像证据（订单记录、喜好问卷、养护回访）。推荐前必须先调用，推荐卡片只能引用这里返回的证据 id。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "kinds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "purchase_history",
+                  "preference_survey",
+                  "care_record"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "search_catalog",
+        "description": "查询在售花材商品。推荐卡片里的商品只能从这里返回的 skuId 中选择。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "scene": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "gift",
+                "comfort"
+              ]
+            },
+            "maxPriceFen": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "present_recommendation",
+        "description": "把推荐以卡片形式展示给顾客。每次回答最多调用一次。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "scene": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "gift",
+                "comfort"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 30
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "skuIds": {
+              "minItems": 1,
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "evidenceIds": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "scene",
+            "title",
+            "reason",
+            "skuIds",
+            "evidenceIds"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev-purchase-01",
+      "source": "近 90 天订单记录",
+      "sourceKind": "purchase_history",
+      "credibility": 88,
+      "quote": "顾客近 90 天购买 3 次鲜切花，均为玫瑰类，单价偏好 50-80 元档。",
+      "analyzedAt": "2026-09-10 20:15"
+    },
+    {
+      "id": "ev-survey-02",
+      "source": "入会喜好问卷",
+      "sourceKind": "preference_survey",
+      "credibility": 72,
+      "quote": "问卷勾选'喜欢低香味、浅色系'，但对'香槟色'未表态（样本较旧，可信度降级）。",
+      "analyzedAt": "2026-08-02 11:30"
+    },
+    {
+      "id": "ev-care-03",
+      "source": "养护回访记录",
+      "sourceKind": "care_record",
+      "credibility": 91,
+      "quote": "上次回访顾客反馈'尤加利叶养不活'，本次推荐应避免需高频打理的配叶。",
+      "analyzedAt": "2026-09-12 09:05"
+    }
+  ],
+  "catalog": [
+    {
+      "id": "fl-001",
+      "name": "香槟色玫瑰 9 支",
+      "priceFen": 6900,
+      "typeLabel": "花束",
+      "emoji": "🌹",
+      "scenes": [
+        "daily"
+      ]
+    },
+    {
+      "id": "fl-002",
+      "name": "洋桔梗小盆栽",
+      "priceFen": 3500,
+      "typeLabel": "盆栽",
+      "emoji": "🪴",
+      "scenes": [
+        "daily"
+      ]
+    },
+    {
+      "id": "fl-101",
+      "name": "香槟乌梅礼盒",
+      "priceFen": 12800,
+      "typeLabel": "花盒",
+      "emoji": "🎁",
+      "scenes": [
+        "gift"
+      ]
+    },
+    {
+      "id": "fl-102",
+      "name": "永生花圆舞曲",
+      "priceFen": 19800,
+      "typeLabel": "永生花",
+      "emoji": "✨",
+      "scenes": [
+        "gift"
+      ]
+    },
+    {
+      "id": "fl-201",
+      "name": "白绿桔梗花束",
+      "priceFen": 8800,
+      "typeLabel": "花束",
+      "emoji": "🤍",
+      "scenes": [
+        "comfort"
+      ]
+    },
+    {
+      "id": "fl-202",
+      "name": "小雏菊盆栽",
+      "priceFen": 4200,
+      "typeLabel": "盆栽",
+      "emoji": "🌼",
+      "scenes": [
+        "comfort"
+      ]
+    }
+  ],
+  "plans": {
+    "daily": {
+      "args": {
+        "scene": "daily",
+        "title": "本周自用鲜花组合",
+        "reason": "结合你的购买节奏与养护习惯，选了低打理、花期长的组合。",
+        "skuIds": [
+          "fl-001",
+          "fl-002"
+        ],
+        "evidenceIds": [
+          "ev-purchase-01",
+          "ev-care-03"
+        ]
+      },
+      "reasoning": "解析请求：这是日常自用场景。",
+      "answer": "根据你的订单记录，玫瑰类是最稳的选择；上次反馈尤加利难养护，这次换成好打理的洋桔梗盆栽，花期更长。"
+    },
+    "gift": {
+      "args": {
+        "scene": "gift",
+        "title": "送礼首选：轻奢礼盒",
+        "reason": "送礼场景优先包装质感与寓意，避开你问卷里不喜欢的浓香型。",
+        "skuIds": [
+          "fl-101",
+          "fl-102"
+        ],
+        "evidenceIds": [
+          "ev-survey-02"
+        ]
+      },
+      "reasoning": "解析请求：这是送礼场景。",
+      "answer": "送礼场景我推荐礼盒款：香槟色系符合你浅色系的偏好，永生花款适合希望纪念意义更久的场合。"
+    },
+    "comfort": {
+      "args": {
+        "scene": "comfort",
+        "title": "探望慰问：素雅安神",
+        "reason": "探望场景避免浓香与艳色，以素雅、好养护为主。",
+        "skuIds": [
+          "fl-201",
+          "fl-202"
+        ],
+        "evidenceIds": [
+          "ev-care-03"
+        ]
+      },
+      "reasoning": "解析请求：这是探望慰问场景。",
+      "answer": "探望慰问以素雅为宜：白绿桔梗无浓香，小雏菊好打理，收花人不需要费心照顾。"
+    }
+  }
+}

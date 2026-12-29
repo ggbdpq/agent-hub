@@ -1,0 +1,3 @@
+{"restart":"approval","recoveryMs":[3835,6905],"approved":true,"attempt":2,"events":41,"orders":1,"dispatched":1,"ledger":2}
+{"restart":"running","recoveryMs":[2896],"approved":false,"attempt":2,"events":41,"orders":1,"dispatched":0,"ledger":1}
+{"restart":"timeout","recoveryMs":[],"approved":false,"attempt":1,"events":38,"orders":1,"dispatched":0,"ledger":1}

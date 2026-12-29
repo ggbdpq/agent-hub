@@ -1,0 +1,51 @@
+{
+  "os": "Microsoft Windows 10 专业版",
+  "version": "10.0.19045",
+  "cpu": "Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz",
+  "cores": 8,
+  "ramKiB": 33414380,
+  "power": "电源方案 GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (平衡)",
+  "seed": 793,
+  "intervalMs": 200,
+  "node": "v24.24.0",
+  "python": "Python 3.12.14",
+  "nsh": "nsh 0.11.1 (9b9260c)",
+  "go": "go version go1.26.5 windows/amd64",
+  "powershell": "7.7.0",
+  "head": "793d1ff4415645fbc9e61045dfbaa10368eec99a",
+  "started": "2026-12-29T06:29:13.4606469Z",
+  "files": [
+    {
+      "name": "node.exe",
+      "sha256": "C817B866AB733D09E1A996ACDA3CE713FB6AA57CB950A276F94DA5836998BD62"
+    },
+    {
+      "name": "nsh.exe",
+      "sha256": "6BB790DA13472AF502D318549678AE8888C1BBF2AF20B794C39C235DC2765F86"
+    },
+    {
+      "name": "python.exe",
+      "sha256": "4932B620ED5B8C8021138CB72A682DA7EDF94B342836BFE2ACE1167906951E94"
+    },
+    {
+      "name": "App.tsx",
+      "sha256": "1DE77F056551AB522BF3374C9B5E5279D8A2BEF5A58A7577772D6417CA7AF9FE"
+    },
+    {
+      "name": "window.case",
+      "sha256": "3E8EC8070C2655B91C9F804C3B83090E44FDBFF2E8D48E196D9F77CB03BA8D88"
+    },
+    {
+      "name": "data.json",
+      "sha256": "22ED9974ACF376DBE99E0E156C6EC0C456C00225A74C2A99CF275189CAD62E6E"
+    },
+    {
+      "name": "driver.py",
+      "sha256": "883F1E4E9A09D9BFF06A6C4BF52946CF29C953439D85FD520F8EEECA8A1E9800"
+    },
+    {
+      "name": "api.py",
+      "sha256": "33BF94B3F241CA30A4034F90B5F6A719DFFCC351A1E897AC5DF30996E518FDD5"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "default": "ts",
+  "reasons": [
+    "actual_window",
+    "care",
+    "equivalence",
+    "fallback",
+    "idle60",
+    "isolation",
+    "no_leaks",
+    "orders",
+    "references",
+    "restart",
+    "rounds",
+    "same_build",
+    "seconds",
+    "stable",
+    "切换或预热不足",
+    "第1批不足100个有效配对",
+    "第2批不足100个有效配对",
+    "缺少预热记录"
+  ],
+  "wins": [],
+  "batches": [
+    {
+      "batch": 1,
+      "orders": {
+        "AB": 0,
+        "BA": 0
+      },
+      "valid": 0,
+      "failures": {
+        "ts": null,
+        "go": null
+      },
+      "metrics": {}
+    },
+    {
+      "batch": 2,
+      "orders": {
+        "AB": 0,
+        "BA": 0
+      },
+      "valid": 0,
+      "failures": {
+        "ts": null,
+        "go": null
+      },
+      "metrics": {}
+    }
+  ]
+}

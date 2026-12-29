@@ -1,0 +1,143 @@
+import { test, open, expect } from "nsh/test";
+
+import {record,runId,approvalId,log,end,rows,workOrders,findings,evidence,preference,chat} from "../checks/scene.mjs";
+const response = (body, service = "api") => ({
+  headers: { "x-hub-service": service + "-scripted-v1", "x-hub-instance": "demo.1" },
+  body,
+});
+
+for (const [width, height, uiScale] of [
+  [1366, 900, 1],
+  [1102, 812, 1],
+  [800, 720, 1],
+  [1102, 812, 1.25],
+]) {
+  for (const finished of width > 900 && uiScale === 1 ? [false, true] : [false])
+    test(
+      "江北配电站 " + width + " x " + uiScale + (finished ? " 报告" : " 审批"),
+      async () => {
+        let sent = 0;
+        const base = "http://127.0.0.1:8808/api",
+          path = base + "/runs/" + runId;
+        const app = await open("../App.tsx", {
+          platform: "windows",
+          width,
+          height,
+          uiScale,
+          storage: { "demo:inspection": JSON.stringify({ id: runId }) },
+          network: {
+            [base + "/health"]: response({ service: "agent-hub-api" }),
+            [path]: () =>
+              response(
+                finished
+                  ? {
+                      ...record,
+                      status: "completed",
+                      result: { status: "completed", coverage: 1, workOrders, findings },
+                    }
+                  : record,
+              ),
+            [base + "/desktop/runs/" + runId + "/observations"]: response(rows),
+            [path + "/events"]: { ...response(finished ? log + end : log), open: !finished },
+            ["HEAD " + path + "/approvals/*"]: () => ({
+              ...response(""),
+              status: sent ? 200 : 204,
+            }),
+            ["POST " + path + "/approvals/*"]: () => {
+              sent++;
+              return response({ ok: true, approved: true, approval_id: approvalId });
+            },
+            "http://127.0.0.1:8809/healthz": response("ok", "ts"),
+            ["http://127.0.0.1:8809/api/evidence/" + evidence.id]: response(evidence, "ts"),
+            ["http://127.0.0.1:8809/api/evidence/" + preference.id]: response(preference, "ts"),
+            "POST http://127.0.0.1:8809/api/agent/chat": response(chat, "ts"),
+          },
+        });
+        const press = async (name) => app.press(name);
+        const shot = async (name) => {
+          await app.wait(85);
+          const file = (uiScale === 1 ? width : "scale125") + "/nsh-" + name;
+          const layout = {};
+          for (const id of [
+            "rail",
+            "top",
+            "talk",
+            "sideinfo",
+            "chart",
+            "plot",
+            "review",
+            "ask",
+            "draft",
+            "popup",
+            "flowerCard",
+          ]) {
+            if (app.shows("id:" + id)) layout[id] = app.layout("id:" + id);
+          }
+          console.log("FRAME " + JSON.stringify({ file, layout }));
+          await app.screenshot(".nsh/ui-review/" + file + ".png");
+        };
+        if (!finished) {
+          await app.waitFor("批准");
+          await app.waitFor("92.6");
+          await shot("pending");
+          if (width <= 900 || uiScale !== 1) {
+            await press("导航");
+            await shot("nav");
+            await press("收起侧栏");
+            await press("拒绝");
+            await shot("reject");
+            return;
+          }
+          await press("审批与工单");
+          await shot("detail");
+          await press(width >= 1150 ? "审批与工单" : "close");
+          for (const hours of [6, 24, 1]) {
+            await press(hours + " 小时");
+            await app.hover("plot");
+            await shot(hours + "h");
+          }
+          await press("遥测记录");
+          await shot("evidence");
+          await press("查看规程依据");
+          await shot("procedure");
+          await press("close");
+          await press("轨迹");
+          await shot("trace");
+          await press("对话");
+          await press("切换明暗主题");
+          await shot("dark");
+          await press("遥测记录");
+          await shot("dark-evidence");
+          await press("close");
+          await press("批准");
+          await shot("dark-confirm");
+          await press("返回");
+          await press("切换明暗主题");
+          await press("批准");
+          await shot("confirm");
+          await press("确认");
+          await app.waitFor("审批已受理");
+          await shot("accepted");
+          expect(sent).toBe(1);
+          return;
+        }
+        await app.waitFor("查看报告");
+        await app.waitFor("92.6");
+        expect(sent).toBe(0);
+        await shot("result");
+        await press("查看报告");
+        await shot("report");
+        await press("close");
+        await press("花语");
+        await app.type("draft", "想给妈妈送生日花束，喜欢浅色系，预算 200 元。");
+        await press("发送");
+        await app.waitFor("晨雾郁金香");
+        await shot("flora");
+        await press("推荐依据");
+        await press("依据 · 购买历史");
+        await app.waitFor("可信度 90%");
+        await shot("refs");
+      },
+      60000,
+    );
+}

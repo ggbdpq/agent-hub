@@ -1,0 +1,266 @@
+﻿import { test, open, expect } from "nsh/test";
+
+test(
+  "Agent Hub 交互",
+  async () => {
+    const options = __OPTIONS__;
+    const stamp = () => performance.now();
+    const mark = (name, values = {}) =>
+      console.log("HUB " + JSON.stringify({ name, at: stamp(), ...values }));
+    const profile = options.profile;
+    const store = { [profile + ":engine"]: options.engine };
+    mark("opening");
+    const app = await open("../App.tsx", {
+      width: options.width,
+      height: options.height,
+      uiScale: options.scale,
+      colorScheme: options.theme,
+      network: "live",
+      storage: store,
+    });
+    const modern = app.shows("top");
+    let clicks = 0;
+    const wait = (name) => app.waitFor(name, { timeout: 30000 });
+    const press = async (name) => {
+      await app.press(name);
+      clicks++;
+    };
+    const choose = async (name) => {
+      if (!app.shows(name) && app.shows("导航")) await press("导航");
+      await press(name);
+    };
+    const shot = async (name) => {
+      if (options.shots) await app.screenshot(options.shots + "/" + name + ".png");
+    };
+    const text = async (part) =>
+      app.waitUntil(() => app.texts().some((t) => t.includes(part)), { timeout: 30000 });
+    const ready = async () => {
+      if (modern) {
+        await app.waitUntil(
+          () => app.enabled("engine") && app.shows(options.engine === "ts" ? "TypeScript" : "Go"),
+          { timeout: 30000 },
+        );
+        return;
+      }
+      await wait("花语引擎 · " + (options.engine === "ts" ? "TypeScript" : "Go"));
+      if (!options.firstVersion) await wait(options.engine === "ts" ? "切换到 Go" : "切换到 TypeScript");
+      if (!app.shows("导航")) await text("花语服务在线");
+    };
+    const start = stamp();
+    mark("firstFrame");
+    if (modern && options.theme === "dark") await press("切换明暗主题");
+    await shot("start");
+    await choose("花语");
+    await ready();
+    const viewport=app.layout("messages");
+    if (!viewport || viewport.hidden || viewport.height<=0) throw Error("消息列表没有可见高度");
+    await app.type("draft", "想给妈妈送生日礼物");
+    await app.waitUntil(() => app.enabled("发送"));
+    mark("ready");
+    if (!modern && !app.shows("导航")) await text("巡检服务在线");
+    mark("idle");
+    await app.wait(options.idle);
+    mark("active");
+    let last = stamp();
+    async function ask(first) {
+      const previous=app.count("下单");
+      const t = stamp();
+      await press("发送");
+      if (first) {
+        await wait("下单");
+        await app.waitUntil(() => {
+          const target="下单 >> nth=0";
+          const item=app.layout(target);
+          return app.enabled(target) && item && item.height>0 && !item.hidden && !item.clipped;
+        });
+        const card = stamp() - t;
+        if (modern) {
+          await wait("推荐依据");
+          await app.waitUntil(() => app.enabled("推荐依据"));
+        } else {
+          await wait("依据 · 入会喜好问卷");
+          await app.waitUntil(() => app.enabled("依据 · 入会喜好问卷"));
+        }
+        await text("送礼场景我推荐");
+        const token = stamp() - t;
+        await wait("发送");
+        const done = stamp() - t;
+        mark("answer", { card, token, done });
+        await shot("card");
+        const evidenceStart = stamp();
+        if (modern) await press("推荐依据");
+        await press("依据 · 入会喜好问卷");
+        await wait("可信度 72%");
+        mark("evidence", { evidence: stamp() - evidenceStart });
+        await shot("evidence");
+        await press(modern ? "close" : "收起详情");
+      } else {
+        await app.waitUntil(()=>app.count("下单")>previous,{timeout:30000});
+        await wait("发送");
+        if (app.shows("放回输入框")) throw Error("回答失败");
+      }
+      mark("round", { ms: stamp() - t });
+    }
+    await ask(true);
+    if (options.scenario === "workflow") {
+      await press("下单 >> nth=0");
+      await wait("微信下单");
+      await app.waitUntil(() => app.enabled("微信下单"));
+      await press("微信下单");
+      await wait("进入收银台");
+      await press("进入收银台");
+      await wait("模拟支付");
+      await press("模拟支付");
+      await wait("重放沙箱回调");
+      await press("重放沙箱回调");
+      await wait("重复回调，未重复入账");
+      await shot("orders");
+      if (modern) {
+        // 服务会按任务编号演示失败，核对失败提示后新建，限制尝试次数。
+        for (let i = 0; i < 3; i++) {
+          await press("生成养护方案");
+          await wait("取消任务");
+          await shot("care");
+          await app.waitUntil(
+            () => app.shows("查看计划") || app.texts().some((t) => t.includes("执行失败")),
+            { timeout: 30000 },
+          );
+          if (app.shows("查看计划")) break;
+          await shot("care-failed");
+        }
+        await press("查看计划");
+        expect(app.shows("确认归档")).toBe(true);
+        await press("确认归档");
+        await text("已归档");
+        await shot("archived");
+      }
+      await choose("花语");
+      await text("送礼场景我推荐");
+      await app.type("draft", "预算再低一点");
+      await ask(false);
+      await shot("followup");
+    }
+    if (options.scenario === "history" || options.scenario === "stability") {
+      // 在同一队列紧接着点击停止，避免自动化轮询期间短回复已正常结束。
+      if(modern)await press("更多操作");
+      await press("清空对话");
+      await app.waitUntil(()=>app.count("下单")===0);
+      await app.type("draft", "日常自用");
+      mark("cancel-request");
+      const submitting = press("发送");
+      const stopStart = stamp();
+      await press("停止生成");
+      await submitting;
+      await wait("发送");
+      await text("已停止生成");
+      mark("stop", { stop: stamp() - stopStart });
+      await app.wait(900);
+      expect(app.shows("停止生成")).toBe(false);
+      let n = 0;
+      last = stamp();
+      while (n < options.rounds || stamp() - start < options.duration) {
+        if (n % 10 === 0) {
+          if (modern) await press("更多操作");
+          await press("清空对话");
+        }
+        await app.type("draft", n % 2 ? "预算再低一点" : "送礼");
+        await ask(false);
+        n++;
+        if (n % 10 === 0) {
+          const scrollStart=stamp();
+          await app.scroll("messages", -450);
+          await app.scroll("messages", 450);
+          mark("history",{scroll:stamp()-scrollStart});
+        }
+        if (options.duration)
+          await app.wait(Math.max(0, options.duration / options.rounds - (stamp() - last)));
+        last = stamp();
+      }
+    }
+    await choose("＋  新巡检");
+    const inspectionStart = stamp();
+    await press("发起巡检");
+    if (modern) await wait("批准");
+    else await text("待审批");
+    const before = app.storage()[profile + ":inspection"];
+    if (!before) throw Error("未保留巡检锚点");
+    mark("pending", { inspectionId: JSON.parse(before).id });
+    if (options.switches) {
+      await choose("花语");
+      if (options.scenario === "workflow") {
+        await app.type("draft", "给自己");
+        await ask(false);
+        mark("concurrent");
+      }
+      await app.type("draft", "保留草稿");
+      for (let k = 0; k < options.switches; k++) {
+        const target = (k % 2 === 0) === (options.engine === "ts") ? "Go" : "TypeScript";
+        const t = stamp();
+        if (modern) await press("engine");
+        await press("切换到 " + target);
+        await press("确认");
+        if (modern)
+          await app.waitUntil(() => app.enabled("engine") && app.shows(target), { timeout: 30000 });
+        else await wait("花语引擎 · " + target);
+        if (k % 2 === 1) expect(app.value("draft")).toBe("保留草稿");
+        expect(app.storage()[profile + ":inspection"]).toBe(before);
+        mark("switch", { ms: stamp() - t });
+      }
+      await choose("当前任务");
+    }
+    if (!modern) await press("待审批 · INV-005");
+    else await text("INV-005");
+    await wait("批准");
+    if (!modern) expect(app.shows("SITE-A  /  排队中")).toBe(false);
+    await shot("approval");
+    await press("批准");
+    await press("确认");
+    await text("模拟派工已执行");
+    if (!modern && app.shows("收起详情")) await press("收起详情");
+    if (modern) await wait("查看报告");
+    else await text("SITE-A  /  已完成");
+    mark("inspection", { inspection: stamp() - inspectionStart });
+    await shot("report");
+    if (options.scenario === "workflow") {
+      if (modern) {
+        await press("遥测记录");
+        await text("INV-005");
+        await shot("finding");
+        await press("查看规程依据");
+        await text("巡检规程");
+        await press("close");
+        await press("查看报告");
+        await text("决定已确认 · 批准");
+        await press("导出报告");
+        await text("报告已保存");
+        await shot("export");
+        await press("close");
+      } else {
+        const ref = app
+          .texts()
+          .find((t) => t.startsWith("INV-005 · 依据") || t.startsWith("依据 2"));
+        if (!ref) throw Error("未找到高危证据");
+        const index = ref.startsWith("依据 ")
+          ? app
+              .texts()
+              .filter((t) => /^INV-\d+  ·  /.test(t))
+              .findIndex((t) => t.startsWith("INV-005"))
+          : 0;
+        if (index < 0) throw Error("未找到高危设备");
+        await press(ref + " >> nth=" + index);
+        await text("INV-005 · 证据");
+        await shot("finding");
+        await press("收起详情");
+      }
+      await choose("最近完成");
+      await text("只读");
+      expect(app.shows("取消巡检")).toBe(false);
+      await choose("订单");
+      await wait("重放沙箱回调");
+      expect(app.count("重放沙箱回调")).toBe(1);
+    }
+    await app.wait(900);
+    mark("finished", { clicks, elapsed: stamp() - start });
+  },
+  __TIMEOUT__,
+);
